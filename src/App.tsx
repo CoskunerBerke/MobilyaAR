@@ -14,6 +14,7 @@ import {
   Moon,
   Plus,
   QrCode,
+  Search,
   Server,
   Smartphone,
   Sparkles,
@@ -220,10 +221,11 @@ export function App() {
   const [showBuilder, setShowBuilder] = useState(false);
   const [builderTab, setBuilderTab] = useState<'ai' | 'cad'>('ai');
   const [filterTab, setFilterTab] = useState<
-    'all' | 'seating' | 'table-chair' | 'storage-bed' | 'ikea-cad' | 'studyo-cad'
+    'all' | 'seating' | 'table-chair' | 'storage-bed' | 'custom'
   >('all');
+  const [catalogSearch, setCatalogSearch] = useState('');
   const [copiedEmbed, setCopiedEmbed] = useState(false);
-  const [showcaseTab, setShowcaseTab] = useState<'compare' | 'dining' | 'bedroom'>('compare');
+  const [showcaseTab, setShowcaseTab] = useState<'compare' | 'dining' | 'bedroom' | 'product3d'>('compare');
   const [showcaseSplitPct, setShowcaseSplitPct] = useState(52);
 
   // Kurumsal Demo Talep Formu
@@ -602,10 +604,30 @@ export function App() {
     setDemoSubmitted(true);
   };
 
+  const normalizedCatalogQuery = catalogSearch
+    .trim()
+    .toLowerCase()
+    .replace(/ı/g, 'i')
+    .replace(/ğ/g, 'g')
+    .replace(/ü/g, 'u')
+    .replace(/ş/g, 's')
+    .replace(/ö/g, 'o')
+    .replace(/ç/g, 'c');
+
   const filteredProducts = products.filter((p) => {
+    if (normalizedCatalogQuery) {
+      const hay = `${p.name} ${p.category} ${p.dimensionsCm}`
+        .toLowerCase()
+        .replace(/ı/g, 'i')
+        .replace(/ğ/g, 'g')
+        .replace(/ü/g, 'u')
+        .replace(/ş/g, 's')
+        .replace(/ö/g, 'o')
+        .replace(/ç/g, 'c');
+      if (!hay.includes(normalizedCatalogQuery)) return false;
+    }
     if (filterTab === 'all') return true;
-    if (filterTab === 'ikea-cad') return p.source === 'ikea-cad';
-    if (filterTab === 'studyo-cad') return p.source === 'studyo-cad' || p.source === 'ozel-cad';
+    if (filterTab === 'custom') return p.source === 'studyo-cad' || p.source === 'ozel-cad' || Boolean(p.cloudStored);
     if (filterTab === 'seating') return p.category === 'Kanepe' || p.category === 'Berjer';
     if (filterTab === 'table-chair')
       return p.category === 'Masa' || p.category === 'Sandalye' || p.category === 'Sehpa';
@@ -683,8 +705,8 @@ export function App() {
 
   return (
     <div className="min-h-screen bg-[#faf8f4] text-stone-950 overflow-x-hidden pb-16 md:pb-0">
-      {/* Üst Menü — Kusursuz Tek Satır, Sıfır Taşma */}
-      <header className="h-16 border-b border-white/10 px-4 lg:px-10 flex items-center justify-between gap-4 sticky top-0 bg-[#0a0a09]/95 backdrop-blur-xl text-white z-30">
+      {/* Üst Menü — Sade, Tek Satır, Her Şey Tek Bakışta Net */}
+      <header className="h-16 border-b border-white/10 px-4 lg:px-10 flex items-center justify-between gap-4 sticky top-0 bg-[#0b0b0a]/95 backdrop-blur-xl text-white z-30">
         <a href="#" className="flex items-center gap-2.5 whitespace-nowrap shrink-0">
           <svg
             width="24"
@@ -704,14 +726,14 @@ export function App() {
         </a>
 
         <nav className="hidden lg:flex items-center gap-8 text-xs font-medium text-stone-300">
-          <a href="#sahne" className="hover:text-white transition whitespace-nowrap">
-            Sahne
-          </a>
-          <a href="#ozellikler" className="hover:text-white transition whitespace-nowrap">
-            Özellikler
+          <a href="#studyo" className="hover:text-white transition whitespace-nowrap">
+            Stüdyo
           </a>
           <a href="#katalog" className="hover:text-white transition whitespace-nowrap">
             Katalog
+          </a>
+          <a href="#hizmetler" className="hover:text-white transition whitespace-nowrap">
+            Hizmetler
           </a>
           <a href="#yorumlar" className="hover:text-white transition whitespace-nowrap">
             Yorumlar
@@ -724,35 +746,34 @@ export function App() {
           </a>
         </nav>
 
-        <div className="flex items-center gap-2.5 shrink-0">
-          <a
-            href="/mimari"
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              setGenMsg(null);
+              setBuilderTab('ai');
+              setShowBuilder(true);
+            }}
             className="hidden md:inline-flex items-center gap-1.5 px-3.5 py-2 border border-white/25 hover:border-[#c9a277] bg-white/5 text-white text-xs font-semibold transition whitespace-nowrap shrink-0"
           >
-            <Sparkles className="w-3.5 h-3.5 text-[#c9a277]" />
-            <span>3B Stüdyo</span>
+            <Plus className="w-3.5 h-3.5 text-[#c9a277]" />
+            <span>3B Ürün Üret</span>
+          </button>
+
+          <a
+            href="/mimari"
+            className="inline-flex items-center gap-1.5 px-4 py-2 bg-white hover:bg-[#efe9df] text-stone-950 text-xs font-bold transition whitespace-nowrap shrink-0"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>Mimari Stüdyo</span>
           </a>
 
           <button
             type="button"
-            onClick={() =>
-              setActiveState({
-                product: stageProduct,
-                mode: 'ar',
-              })
-            }
-            className="inline-flex items-center gap-1.5 px-4 py-2 bg-white hover:bg-[#efe9df] text-stone-950 text-xs font-bold transition whitespace-nowrap shrink-0"
-          >
-            <Camera className="w-3.5 h-3.5" />
-            <span>Canlı AR</span>
-          </button>
-
-          <button
-            type="button"
             onClick={() => setShowServer(true)}
-            className="relative p-2 border border-white/15 hover:border-white/40 bg-white/5 text-stone-300 hover:text-white transition shrink-0"
-            aria-label="3B Motor Ayarları"
-            title={falReady || runpod3dReady ? '3B GPU Motoru Aktif' : '3B GPU Motoru Ayarları'}
+            className="relative p-2 border border-white/15 hover:border-white/40 bg-white/5 text-stone-400 hover:text-white transition shrink-0"
+            aria-label="Motor ve Depo Ayarları"
+            title={falReady || runpod3dReady ? '3B Motoru Aktif' : '3B Motor Ayarları'}
           >
             <Server className="w-3.5 h-3.5" />
             {(falReady || runpod3dReady) && (
@@ -762,8 +783,8 @@ export function App() {
         </div>
       </header>
 
-      {/* BÖLÜM 01: TAM EKRAN VİDEOLU & CANLI 360° AR HERO */}
-      <section className="relative bg-[#0a0a09] text-white min-h-[88vh] flex items-center overflow-hidden border-b border-stone-800">
+      {/* BÖLÜM 01: TAM EKRAN VİDEOLU MİMARİ HERO + 3 NET BAŞLANGIÇ KARTI */}
+      <section className="relative bg-[#0b0b0a] text-white min-h-[86vh] flex flex-col justify-between overflow-hidden border-b border-stone-800">
         <video
           src="/rooms/hero-showroom.mp4"
           poster="/rooms/hero-luxury-showroom.jpg"
@@ -771,434 +792,135 @@ export function App() {
           loop
           muted
           playsInline
-          className="absolute inset-0 w-full h-full object-cover object-center opacity-45 pointer-events-none select-none"
+          className="absolute inset-0 w-full h-full object-cover object-center opacity-40 pointer-events-none select-none"
         />
         <div
           className="absolute inset-0 pointer-events-none"
           style={{
             background:
-              'linear-gradient(108deg, rgba(8,8,7,0.95) 0%, rgba(11,11,10,0.82) 48%, rgba(10,10,9,0.74) 100%)',
+              'linear-gradient(180deg, rgba(11,11,10,0.82) 0%, rgba(11,11,10,0.68) 45%, rgba(11,11,10,0.96) 100%)',
           }}
         />
 
-        <div className="relative max-w-7xl w-full mx-auto px-4 lg:px-10 py-14 lg:py-20 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
-          {/* Sol: Keskin Mimari Tipografi & Ana Aksiyonlar */}
-          <div className="lg:col-span-6 space-y-7">
+        {/* Üst Hero Metni: Sade, Net, Okunaklı */}
+        <div className="relative max-w-7xl w-full mx-auto px-4 lg:px-10 pt-16 lg:pt-24 pb-12">
+          <div className="max-w-3xl space-y-6">
             <div className="flex items-center gap-3">
-              <span className="w-10 h-px bg-[#c9a277]" />
-              <p className="text-[11px] font-mono uppercase tracking-[0.22em] text-[#e0c09a]">
-                MekanAR · 1:1 Canlı AR &amp; Mimari 3B Stüdyo
+              <span className="w-8 h-px bg-[#c9a277]" />
+              <p className="text-[11px] font-mono uppercase tracking-[0.22em] text-[#dfc29e]">
+                İç Mimarlık &amp; Mobilya Sunum Platformu
               </p>
             </div>
 
-            <h1 className="font-display text-4xl sm:text-5xl lg:text-[56px] font-bold tracking-[-0.03em] text-white leading-[1.03]">
-              Mobilyayı fotoğrafta değil, müşterinin salonunda 1:1 gösterin.
+            <h1 className="font-display text-4xl sm:text-5xl lg:text-[60px] font-bold tracking-[-0.03em] text-white leading-[1.04]">
+              Odayı 3B tasarla, mobilyayı gerçek mekânda 1:1 göster.
             </h1>
 
-            <p className="text-sm sm:text-base text-stone-300 leading-relaxed max-w-xl">
-              Uygulama indirmeden iPhone, iPad (LiDAR) ve Android kamerasında santimetrik gerçek
-              ölçüyle canlı yerleştirin. Yalnızca ürün fotoğrafından 2K PBR 3B model üretin ya da
-              Pinterest fotoğrafını saniyeler içinde 3B odaya dönüştürün.
+            <p className="text-sm sm:text-base text-stone-300 leading-relaxed max-w-2xl">
+              MekanAR ile Pinterest fotoğrafını saniyeler içinde 3B odaya çevirip V-Ray render ve
+              3ds Max çıktısı alabilir, mobilyalarını uygulama indirmeden telefon kamerasında 1:1
+              ölçüyle gösterebilirsin.
             </p>
-
-            <div className="flex flex-wrap items-center gap-3 pt-1">
-              <button
-                type="button"
-                onClick={() =>
-                  setActiveState({
-                    product: stageProduct,
-                    mode: 'ar',
-                  })
-                }
-                className="px-7 py-4 bg-white hover:bg-[#efe9df] text-stone-950 text-xs sm:text-sm font-bold tracking-wide inline-flex items-center gap-2.5 transition whitespace-nowrap shrink-0"
-              >
-                <Camera className="w-4 h-4" />
-                <span>Canlı AR ile Odanda Gör</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-
-              <a
-                href="/mimari"
-                className="px-6 py-4 border border-white/35 hover:border-[#c9a277] bg-black/35 backdrop-blur-md text-white hover:bg-white/10 text-xs sm:text-sm font-semibold tracking-wide inline-flex items-center gap-2 transition whitespace-nowrap shrink-0"
-              >
-                <Sparkles className="w-4 h-4 text-[#c9a277]" />
-                <span>3B Mimari Stüdyoyu Aç</span>
-              </a>
-            </div>
-
-            <div className="grid grid-cols-3 gap-4 sm:gap-6 pt-6 border-t border-white/15">
-              <div>
-                <p className="font-display text-lg sm:text-xl font-bold text-white">1:1 LiDAR</p>
-                <p className="text-[11px] text-stone-400 mt-0.5">Gerçek ölçü &amp; zemin kilidi</p>
-              </div>
-              <div>
-                <p className="font-display text-lg sm:text-xl font-bold text-white">0 Uygulama</p>
-                <p className="text-[11px] text-stone-400 mt-0.5">iOS Quick Look &amp; Android</p>
-              </div>
-              <div>
-                <p className="font-display text-lg sm:text-xl font-bold text-white">2K PBR</p>
-                <p className="text-[11px] text-stone-400 mt-0.5">Fotoğraftan 3B modelleme</p>
-              </div>
-            </div>
-          </div>
-
-          {/* Sağ: Hero İçinde Doğrudan Dönen 360° Canlı AR Vitrini & Anlık QR */}
-          <div className="lg:col-span-6">
-            <div className="border border-white/15 bg-[#121110]/85 backdrop-blur-md overflow-hidden">
-              <div className="px-5 py-3.5 border-b border-white/10 flex items-center justify-between gap-3 text-[11px] font-mono">
-                <span className="uppercase tracking-[0.16em] text-[#e0c09a]">
-                  Canlı 360° AR Önizleme
-                </span>
-                <span className="text-stone-300">{stageProduct.dimensionsCm}</span>
-              </div>
-
-              <div className="relative h-[300px] sm:h-[360px] bg-gradient-to-b from-[#23201c] via-[#191714] to-[#11100e]">
-                <model-viewer
-                  src={stageProduct.glbUrl}
-                  ios-src={stageIosSrc}
-                  alt={stageProduct.name}
-                  ar
-                  ar-modes="scene-viewer quick-look webxr"
-                  ar-scale="fixed"
-                  ar-placement="floor"
-                  camera-controls
-                  auto-rotate
-                  interaction-prompt="none"
-                  shadow-intensity="1.45"
-                  shadow-softness="0.75"
-                  exposure="1.12"
-                  environment-image="neutral"
-                  camera-orbit="26deg 76deg auto"
-                  style={{ width: '100%', height: '100%' }}
-                >
-                  <button slot="ar-button" style={{ display: 'none' }} aria-hidden="true" />
-                </model-viewer>
-
-                <span className="absolute bottom-3 left-4 text-[10px] font-mono uppercase tracking-[0.16em] text-stone-400 pointer-events-none">
-                  360° Sürükleyin · Yakınlaştırın
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setActiveState({ product: stageProduct, mode: 'ar' })}
-                  className="absolute bottom-3 right-4 px-3 py-1.5 bg-white hover:bg-[#efe9df] text-stone-950 text-[11px] font-bold inline-flex items-center gap-1.5 transition"
-                >
-                  <Camera className="w-3.5 h-3.5" />
-                  <span>Tam Ekran AR</span>
-                </button>
-              </div>
-
-              <div className="p-4 sm:p-5 border-t border-white/10 bg-[#0e0d0c] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="min-w-0 space-y-2.5 flex-1">
-                  <div>
-                    <p className="text-[10px] font-mono uppercase tracking-wider text-stone-400">
-                      {stageProduct.category} · Apple USDZ &amp; Android GLB Hazır
-                    </p>
-                    <p className="font-display text-sm sm:text-base font-bold text-white truncate mt-0.5">
-                      {stageProduct.name}
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {featuredProducts.map((fp) => {
-                      const active = fp.id === stageProduct.id;
-                      return (
-                        <button
-                          key={fp.id}
-                          type="button"
-                          onClick={() => setStageProductId(fp.id)}
-                          className={`px-2 py-1 text-[10px] font-semibold border whitespace-nowrap transition ${
-                            active
-                              ? 'border-white bg-white text-stone-950'
-                              : 'border-white/20 text-stone-300 hover:border-white/50 hover:text-white'
-                          }`}
-                        >
-                          {fp.name.split(' ')[0]}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setQrMode('ar');
-                    setQrFor(stageProduct);
-                  }}
-                  className="flex items-center gap-3 p-2 pr-3.5 bg-white text-stone-950 hover:bg-[#efe9df] transition shrink-0 self-start sm:self-center"
-                  title="Telefon kamerasıyla okutup 1:1 AR açın"
-                >
-                  <QRCodeSVG value={qrUrl(stageProduct, 'ar')} size={52} />
-                  <div className="text-left">
-                    <p className="text-[10px] font-mono uppercase tracking-wider text-stone-500">
-                      Telefonla Okut
-                    </p>
-                    <p className="text-xs font-bold leading-tight mt-0.5">Odanda 1:1 Gör</p>
-                  </div>
-                </button>
-              </div>
-            </div>
           </div>
         </div>
-      </section>
 
-      {/* BÖLÜM 02: CANLI İNTERAKTİF "ODADA DENE" AR SİMÜLATÖRÜ */}
-      <section id="sahne" className="bg-[#111110] text-white border-b border-stone-800">
-        <div className="max-w-7xl mx-auto px-4 lg:px-10 py-16 lg:py-20">
-          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-9">
-            <div className="space-y-2 max-w-2xl">
-              <p className="text-[11px] font-mono uppercase tracking-[0.2em] text-[#c9a277]">
-                01 / Canlı AR Oda Simülatörü
-              </p>
-              <h2 className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-white leading-tight">
-                Telefonu elinize almadan önce mobilyayı 4 farklı mekânda test edin
-              </h2>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {stageBackdrops.map((b) => (
-                <button
-                  key={b.id}
-                  type="button"
-                  onClick={() => setStageBackdrop(b.id)}
-                  className={`px-3.5 py-2 text-xs font-semibold border transition whitespace-nowrap ${
-                    stageBackdrop === b.id
-                      ? 'border-white bg-white text-stone-950'
-                      : 'border-white/20 bg-white/5 text-stone-300 hover:border-white/50 hover:text-white'
-                  }`}
-                >
-                  {b.label}
-                </button>
-              ))}
-              <button
-                type="button"
-                onClick={() => setStageLighting((l) => (l === 'day' ? 'evening' : 'day'))}
-                className="px-3.5 py-2 text-xs font-semibold border border-white/20 hover:border-[#c9a277] bg-white/5 text-stone-200 inline-flex items-center gap-1.5 transition whitespace-nowrap"
-                title="Ortam ışığını gündüz / akşam olarak değiştir"
-              >
-                {stageLighting === 'day' ? (
-                  <>
-                    <Sun className="w-3.5 h-3.5 text-[#e0c09a]" />
-                    <span>Gündüz</span>
-                  </>
-                ) : (
-                  <>
-                    <Moon className="w-3.5 h-3.5 text-[#e0c09a]" />
-                    <span>Akşam</span>
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-12 border border-white/15 bg-[#161514] overflow-hidden">
-            {/* Sol: Gerçek Oda Fotoğrafı Üstünde Canlı 360° 3B Mobilya */}
-            <div className="lg:col-span-8 relative h-[380px] sm:h-[490px] overflow-hidden bg-gradient-to-b from-[#23201c] via-[#1a1815] to-[#11100e]">
-              {activeBackdrop.img && (
-                <img
-                  src={activeBackdrop.img}
-                  alt={activeBackdrop.label}
-                  className={`absolute inset-0 w-full h-full object-cover object-bottom transition duration-700 pointer-events-none select-none ${
-                    stageLighting === 'evening' ? 'brightness-[0.58] saturate-[0.9]' : 'brightness-[0.95]'
-                  }`}
-                />
-              )}
-              {activeBackdrop.img && (
-                <div
-                  className="absolute inset-0 pointer-events-none"
-                  style={{
-                    background:
-                      stageLighting === 'evening'
-                        ? 'radial-gradient(circle at 50% 62%, rgba(255,214,160,0.08) 0%, rgba(10,10,9,0.58) 100%)'
-                        : 'linear-gradient(180deg, rgba(10,10,9,0.22) 0%, rgba(10,10,9,0.04) 45%, rgba(10,10,9,0.28) 100%)',
-                  }}
-                />
-              )}
-
-              <div className="relative z-10 w-full h-full pt-8 pb-4">
-                <model-viewer
-                  src={stageProduct.glbUrl}
-                  ios-src={stageIosSrc}
-                  alt={stageProduct.name}
-                  ar
-                  ar-modes="scene-viewer quick-look webxr"
-                  ar-scale="fixed"
-                  ar-placement="floor"
-                  camera-controls
-                  auto-rotate
-                  interaction-prompt="none"
-                  shadow-intensity={stageLighting === 'evening' ? '1.8' : '1.45'}
-                  shadow-softness="0.72"
-                  exposure={stageLighting === 'evening' ? '0.82' : '1.14'}
-                  environment-image="neutral"
-                  camera-orbit="22deg 78deg auto"
-                  style={{ width: '100%', height: '100%' }}
-                >
-                  <button slot="ar-button" style={{ display: 'none' }} aria-hidden="true" />
-                </model-viewer>
-              </div>
-
-              <div className="absolute top-4 left-4 z-20 px-3 py-1.5 bg-black/70 backdrop-blur-sm border border-white/15 text-[10px] font-mono uppercase tracking-wider text-stone-200 pointer-events-none">
-                {activeBackdrop.label} · {activeBackdrop.sub}
-              </div>
-              <div className="absolute bottom-4 left-4 z-20 px-3 py-1.5 bg-black/70 backdrop-blur-sm border border-white/15 text-[10px] font-mono text-stone-200 pointer-events-none">
-                1:1 Zemin Hizalı · {stageProduct.dimensionsCm}
-              </div>
-            </div>
-
-            {/* Sağ: Ürün Değiştirici & Anında AR / 3B Stüdyo Kontrolü */}
-            <div className="lg:col-span-4 p-6 sm:p-7 border-t lg:border-t-0 lg:border-l border-white/15 bg-[#121110] flex flex-col justify-between gap-6">
-              <div className="space-y-4">
-                <div>
-                  <p className="text-[10px] font-mono uppercase tracking-[0.18em] text-[#c9a277]">
-                    Sahnedeki Ürünü Değiştir
-                  </p>
-                  <div className="mt-3 divide-y divide-white/10 border-y border-white/10">
-                    {featuredProducts.map((fp, i) => {
-                      const active = fp.id === stageProduct.id;
-                      return (
-                        <button
-                          key={fp.id}
-                          type="button"
-                          onClick={() => setStageProductId(fp.id)}
-                          className={`w-full py-3 px-2.5 text-left flex items-center justify-between gap-3 transition ${
-                            active ? 'bg-white text-stone-950' : 'hover:bg-white/5 text-stone-200'
-                          }`}
-                        >
-                          <div className="min-w-0 flex items-center gap-2.5">
-                            <span
-                              className={`text-[10px] font-mono ${
-                                active ? 'text-stone-500' : 'text-[#c9a277]'
-                              }`}
-                            >
-                              {String(i + 1).padStart(2, '0')}
-                            </span>
-                            <span className="text-xs font-bold truncate">{fp.name}</span>
-                          </div>
-                          <span
-                            className={`text-[10px] font-mono shrink-0 ${
-                              active ? 'text-stone-600' : 'text-stone-400'
-                            }`}
-                          >
-                            {fp.dimensionsCm.replace(' cm', '')}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
+        {/* Alt Hero: "Ne Yapmak İstiyorsun?" — 3 Ana Araca Tek Tıkla Doğrudan Giriş */}
+        <div className="relative max-w-7xl w-full mx-auto px-4 lg:px-10 pb-10 lg:pb-14">
+          <p className="text-[11px] font-mono uppercase tracking-[0.2em] text-stone-400 mb-3.5">
+            Ne yapmak istiyorsun? Seç ve hemen başla
+          </p>
+          <div className="grid grid-cols-1 md:grid-cols-3 border border-white/15 bg-[#121210]/90 backdrop-blur-md divide-y md:divide-y-0 md:divide-x divide-white/15">
+            {/* 01: Mimari 3B Stüdyo */}
+            <a
+              href="/mimari"
+              className="group p-6 lg:p-7 flex flex-col justify-between gap-6 hover:bg-white/[0.06] transition"
+            >
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-mono text-[#c9a277]">01</span>
+                  <ArrowUpRight className="w-4 h-4 text-stone-400 group-hover:text-white group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition" />
                 </div>
-
-                <div className="space-y-2 text-xs text-stone-300 pt-1">
-                  <div className="flex items-center justify-between">
-                    <span className="text-stone-400">Önerilen AR Mesafesi</span>
-                    <span className="font-mono text-[#e0c09a] flex items-center gap-1.5">
-                      <Smartphone className="w-3.5 h-3.5" />
-                      <span>{stageOrient === 'landscape' ? '2.5–3 m' : '1.5–2 m'}</span>
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-stone-400">iOS &amp; Android Uyum</span>
-                    <span className="font-mono text-white">USDZ + GLB · 1:1 Kilitli</span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="space-y-2.5">
-                <button
-                  type="button"
-                  onClick={() => setActiveState({ product: stageProduct, mode: 'ar' })}
-                  className="w-full py-3.5 bg-white hover:bg-[#efe9df] text-stone-950 text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition"
-                >
-                  <Camera className="w-4 h-4" />
-                  <span>Gerçek Odanda Canlı AR Gör</span>
-                </button>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setQrMode('ar');
-                      setQrFor(stageProduct);
-                    }}
-                    className="py-2.5 border border-white/25 hover:border-[#c9a277] text-stone-200 hover:text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition"
-                  >
-                    <QrCode className="w-3.5 h-3.5" />
-                    <span>Telefona QR</span>
-                  </button>
-                  <a
-                    href="/mimari"
-                    className="py-2.5 border border-white/25 hover:border-white text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition"
-                  >
-                    <Layers className="w-3.5 h-3.5" />
-                    <span>3B Stüdyo</span>
-                  </a>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* BÖLÜM 03: 3 ADIMDA FOTOĞRAFTAN V-RAY & AR SUNUMA + GERÇEK CANLI ÖNCE / SONRA VİTRİNİ */}
-      <section id="ozellikler" className="bg-[#faf8f4] border-b border-stone-200">
-        <div className="max-w-7xl mx-auto px-4 lg:px-10 py-16 lg:py-24 space-y-16">
-          {/* 3 Net Adım: MekanAR Nasıl Çalışır? */}
-          <div className="space-y-8">
-            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-stone-300/80 pb-6">
-              <div className="space-y-2">
-                <p className="text-[11px] font-mono uppercase tracking-[0.2em] text-[#9c7349]">
-                  01 / 3 Adımda Mimari Sunum &amp; AR Akışı
+                <h2 className="font-display text-lg font-bold text-white">Mimari 3B Oda Stüdyosu</h2>
+                <p className="text-xs text-stone-300 leading-relaxed">
+                  Pinterest oda fotoğrafını 3B kur, duvar boyası ve parke değiştir, tek tıkla V-Ray
+                  render, 3ds Max ve müşteri PDF&apos;i al.
                 </p>
-                <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-stone-950 leading-tight">
-                  Tek oda fotoğrafından 3B sahne, V-Ray Render, 3ds Max ve Müşteri PDF&apos;ine.
-                </h2>
               </div>
-              <a
-                href="/mimari"
-                className="px-5 py-3 bg-stone-950 hover:bg-stone-800 text-white text-xs font-bold uppercase tracking-wider inline-flex items-center gap-2 whitespace-nowrap shrink-0 self-start lg:self-auto transition"
-              >
-                <span>Mimari Stüdyoyu Dene</span>
-                <ArrowUpRight className="w-3.5 h-3.5" />
-              </a>
-            </div>
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-white group-hover:text-[#dfc29e] transition">
+                <span>Stüdyoyu Aç</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </span>
+            </a>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 border-t border-l border-stone-300/80 bg-white">
-              {[
-                {
-                  no: '01',
-                  title: 'Fotoğraf Yükle veya Oda Seç',
-                  desc: 'Pinterest oda fotoğrafını sürükleyip bırakın ya da 1+1 / 2+1 / 3+1 hazır planla başlayın. Duvarlar, pencereler ve eşyalar 15 saniyede 3B kurulur.',
-                },
-                {
-                  no: '02',
-                  title: '3B Düzenle & V-Ray Render Al',
-                  desc: 'Boya rengi, parke, duvar çıtası ve eşya ölçülerini santimetrik değiştirin; tek tıkla fotoğrafa birebir V-Ray fotogerçekçi render alın.',
-                },
-                {
-                  no: '03',
-                  title: 'AR, 3ds Max veya Müşteri PDF İndir',
-                  desc: "Müşteriye 2D kroki + boya/parke metrajlı A4 sunum PDF'i gönderin, 3ds Max (.ZIP) çıktısı alın veya QR ile telefonda 1:1 AR gösterin.",
-                },
-              ].map((step) => (
-                <div
-                  key={step.no}
-                  className="p-6 sm:p-7 border-r border-b border-stone-300/80 flex flex-col justify-between gap-4"
-                >
-                  <span className="text-xs font-mono text-[#9c7349]">{step.no}</span>
-                  <div className="space-y-1.5">
-                    <h3 className="font-display text-base font-bold text-stone-950">{step.title}</h3>
-                    <p className="text-xs text-stone-600 leading-relaxed">{step.desc}</p>
-                  </div>
+            {/* 02: Canlı AR Kamera */}
+            <button
+              type="button"
+              onClick={() => setActiveState({ product: stageProduct, mode: 'ar' })}
+              className="group p-6 lg:p-7 text-left flex flex-col justify-between gap-6 hover:bg-white/[0.06] transition"
+            >
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-mono text-[#c9a277]">02</span>
+                  <ArrowUpRight className="w-4 h-4 text-stone-400 group-hover:text-white group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition" />
                 </div>
-              ))}
-            </div>
+                <h2 className="font-display text-lg font-bold text-white">
+                  Canlı AR ile Odanda Gör
+                </h2>
+                <p className="text-xs text-stone-300 leading-relaxed">
+                  Uygulama indirmeden iPhone ve Android kamerasında koltuk, sandalye ve masaları 1:1
+                  gerçek santimetre ölçüsüyle zemine yerleştir.
+                </p>
+              </div>
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-white group-hover:text-[#dfc29e] transition">
+                <span>Canlı AR&apos;ı Başlat</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </span>
+            </button>
 
-            {/* Gerçek Canlı Üretilmiş İnteraktif Önce / Sonra Vitrini */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 border border-stone-300 bg-white overflow-hidden">
-              <div className="lg:col-span-8 relative aspect-[4/3] bg-stone-950 select-none overflow-hidden">
+            {/* 03: Fotoğraftan 3B Ürün / CAD Yükle */}
+            <button
+              type="button"
+              onClick={() => {
+                setGenMsg(null);
+                setBuilderTab('ai');
+                setShowBuilder(true);
+              }}
+              className="group p-6 lg:p-7 text-left flex flex-col justify-between gap-6 hover:bg-white/[0.06] transition"
+            >
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-mono text-[#c9a277]">03</span>
+                  <ArrowUpRight className="w-4 h-4 text-stone-400 group-hover:text-white group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition" />
+                </div>
+                <h2 className="font-display text-lg font-bold text-white">
+                  Fotoğraftan 3B Ürün &amp; CAD
+                </h2>
+                <p className="text-xs text-stone-300 leading-relaxed">
+                  Kendi mobilyanın fotoğrafını ya da hazır 3B dosyanı yükle; mağaza etiketleri ve
+                  web siten için anında QR kodlu 1:1 AR modeli üret.
+                </p>
+              </div>
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-white group-hover:text-[#dfc29e] transition">
+                <span>Ürün Oluştur</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* BÖLÜM 02: KURUMSAL TANITIM & CANLI ÖNCE/SONRA VİTRİNİ */}
+      <section id="studyo" className="bg-[#faf8f4] border-b border-stone-200">
+        <div className="max-w-7xl mx-auto px-4 lg:px-10 py-16 lg:py-24 space-y-14">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
+            {/* Sol (7 sütun): Tek, Derli Toplu İnteraktif Vitrin (Önce/Sonra + V-Ray + Canlı 360° Ürün) */}
+            <div className="lg:col-span-7 border border-stone-300 bg-white overflow-hidden">
+              <div className="relative aspect-[4/3] bg-[#141312] select-none overflow-hidden">
                 {showcaseTab === 'compare' ? (
                   <>
                     <img
                       src="/showcase/scandi-vray.jpg"
-                      alt="MekanAR Birebir V-Ray Fotogerçekçi Render Çıktısı"
+                      alt="MekanAR V-Ray Fotogerçekçi Render Çıktısı"
                       className="w-full h-full object-cover block pointer-events-none"
                     />
                     <div
@@ -1220,10 +942,10 @@ export function App() {
                       </div>
                     </div>
                     <span className="absolute top-3 left-3 px-2.5 py-1 bg-stone-950/85 text-white text-[10px] font-mono uppercase tracking-wider pointer-events-none">
-                      3B Mimari Sahne
+                      3B Sahne
                     </span>
                     <span className="absolute top-3 right-3 px-2.5 py-1 bg-white/95 text-stone-950 text-[10px] font-mono font-bold uppercase tracking-wider pointer-events-none">
-                      V-Ray Render · Gün Işığı
+                      V-Ray Render
                     </span>
                     <input
                       type="range"
@@ -1239,170 +961,202 @@ export function App() {
                   <>
                     <img
                       src="/showcase/dining-vray.jpg"
-                      alt="MekanAR Modern Yemek Odası ve Mutfak V-Ray Render"
+                      alt="Modern Yemek Odası V-Ray Render"
                       className="w-full h-full object-cover block"
                     />
                     <span className="absolute top-3 left-3 px-2.5 py-1 bg-white/95 text-stone-950 text-[10px] font-mono font-bold uppercase tracking-wider">
-                      02 · Modern Yemek Odası · V-Ray Render
+                      Yemek Odası · V-Ray Render
                     </span>
                   </>
-                ) : (
+                ) : showcaseTab === 'bedroom' ? (
                   <>
                     <img
                       src="/showcase/bedroom-vray.jpg"
-                      alt="MekanAR Ahşap Çıtalı Yatak Odası V-Ray Render"
+                      alt="Ahşap Çıtalı Yatak Odası V-Ray Render"
                       className="w-full h-full object-cover block"
                     />
                     <span className="absolute top-3 left-3 px-2.5 py-1 bg-white/95 text-stone-950 text-[10px] font-mono font-bold uppercase tracking-wider">
-                      03 · Ahşap Çıtalı Yatak Odası · V-Ray Render
+                      Yatak Odası · V-Ray Render
                     </span>
                   </>
+                ) : (
+                  /* Canlı 360° İnteraktif Ürün & Oda Zemin Testi (Sayfadaki tek aktif 3B izleyici!) */
+                  <div className="relative w-full h-full">
+                    {activeBackdrop.img && (
+                      <img
+                        src={activeBackdrop.img}
+                        alt={activeBackdrop.label}
+                        className={`absolute inset-0 w-full h-full object-cover object-bottom transition duration-500 pointer-events-none select-none ${
+                          stageLighting === 'evening' ? 'brightness-[0.58]' : 'brightness-[0.94]'
+                        }`}
+                      />
+                    )}
+                    <div className="relative z-10 w-full h-full pt-8 pb-10">
+                      <model-viewer
+                        src={stageProduct.glbUrl}
+                        ios-src={stageIosSrc}
+                        alt={stageProduct.name}
+                        ar
+                        ar-modes="scene-viewer quick-look webxr"
+                        ar-scale="fixed"
+                        ar-placement="floor"
+                        camera-controls
+                        auto-rotate
+                        interaction-prompt="none"
+                        shadow-intensity={stageLighting === 'evening' ? '1.7' : '1.4'}
+                        shadow-softness="0.72"
+                        exposure={stageLighting === 'evening' ? '0.85' : '1.12'}
+                        environment-image="neutral"
+                        camera-orbit="26deg 76deg auto"
+                        style={{ width: '100%', height: '100%' }}
+                      >
+                        <button slot="ar-button" style={{ display: 'none' }} aria-hidden="true" />
+                      </model-viewer>
+                    </div>
+                    <div className="absolute top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-1">
+                        {stageBackdrops.map((b) => (
+                          <button
+                            key={b.id}
+                            type="button"
+                            onClick={() => setStageBackdrop(b.id)}
+                            className={`px-2 py-1 text-[10px] font-semibold border transition ${
+                              stageBackdrop === b.id
+                                ? 'border-white bg-white text-stone-950'
+                                : 'border-white/25 bg-black/60 text-stone-200 hover:border-white'
+                            }`}
+                          >
+                            {b.label}
+                          </button>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setStageLighting((l) => (l === 'day' ? 'evening' : 'day'))}
+                        className="px-2 py-1 text-[10px] font-semibold border border-white/25 bg-black/60 text-white inline-flex items-center gap-1"
+                      >
+                        {stageLighting === 'day' ? (
+                          <>
+                            <Sun className="w-3 h-3 text-[#dfc29e]" />
+                            <span>Gündüz</span>
+                          </>
+                        ) : (
+                          <>
+                            <Moon className="w-3 h-3 text-[#dfc29e]" />
+                            <span>Akşam</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                    <div className="absolute bottom-3 left-3 right-3 z-20 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1 overflow-x-auto">
+                        {featuredProducts.map((fp) => (
+                          <button
+                            key={fp.id}
+                            type="button"
+                            onClick={() => setStageProductId(fp.id)}
+                            className={`px-2 py-1 text-[10px] font-semibold border whitespace-nowrap transition ${
+                              fp.id === stageProduct.id
+                                ? 'border-white bg-white text-stone-950'
+                                : 'border-white/25 bg-black/65 text-stone-200 hover:border-white'
+                            }`}
+                          >
+                            {fp.name.split(' ')[0]}
+                          </button>
+                        ))}
+                      </div>
+                      <span className="hidden sm:inline-flex items-center gap-1 px-2 py-1 bg-black/70 text-[10px] font-mono text-stone-200 whitespace-nowrap">
+                        <Smartphone className="w-3 h-3 text-[#dfc29e]" />
+                        {stageOrient === 'landscape' ? '2.5–3 m' : '1.5–2 m'} · {stageProduct.dimensionsCm}
+                      </span>
+                    </div>
+                  </div>
                 )}
               </div>
 
-              <div className="lg:col-span-4 p-6 sm:p-7 border-t lg:border-t-0 lg:border-l border-stone-200 flex flex-col justify-between gap-6 bg-[#faf8f4]">
-                <div className="space-y-3">
-                  <p className="text-[10px] font-mono uppercase tracking-[0.18em] text-[#9c7349]">
-                    Gerçek Stüdyo Çıktıları
-                  </p>
-                  <h3 className="font-display text-xl font-bold text-stone-950 leading-snug">
-                    Sürgüyü kaydırın: 3B çalışma sahnesinden V-Ray kalitesine.
-                  </h3>
-                  <p className="text-xs text-stone-600 leading-relaxed">
-                    Aşağıdaki 3 örnek doğrudan MekanAR Mimari Stüdyo içinden tek fotoğraf yüklenerek üretilmiştir.
-                    Aynı projede birden fazla odayı tasarlayıp tek tıkla 3ds Max veya A4 müşteri PDF&apos;i alabilirsiniz.
-                  </p>
-                </div>
-
-                <div className="space-y-1.5">
-                  {(
-                    [
-                      { id: 'compare' as const, no: '01', title: 'İskandinav Salon (Önce / Sonra)' },
-                      { id: 'dining' as const, no: '02', title: 'Modern Yemek Odası · V-Ray' },
-                      { id: 'bedroom' as const, no: '03', title: 'Ahşap Çıtalı Yatak Odası · V-Ray' },
-                    ] as const
-                  ).map((item) => {
-                    const active = showcaseTab === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => setShowcaseTab(item.id)}
-                        className={`w-full px-3 py-2.5 border text-left flex items-center justify-between gap-2 text-xs font-semibold transition ${
-                          active
-                            ? 'border-stone-950 bg-stone-950 text-white'
-                            : 'border-stone-300 bg-white text-stone-800 hover:border-stone-950'
-                        }`}
-                      >
-                        <span className="flex items-center gap-2 min-w-0">
-                          <span className="font-mono text-[10px] opacity-70">{item.no}</span>
-                          <span className="truncate">{item.title}</span>
-                        </span>
-                        <span className="text-[10px] opacity-70 shrink-0">{active ? 'Aktif' : 'Gör'}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <a
-                  href="/mimari"
-                  className="w-full py-3 px-4 bg-stone-950 hover:bg-stone-800 text-white text-xs font-bold uppercase tracking-wider text-center inline-flex items-center justify-center gap-2 transition"
-                >
-                  <span>Kendi Fotoğrafınla Hemen Dene</span>
-                  <ArrowUpRight className="w-3.5 h-3.5" />
-                </a>
-              </div>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
-            {/* Sol: Gerçek Fotoğraf -> Gerçek 360° 3B/AR Dönüşüm Kanıtı (Hasağaç Lilac) */}
-            <div className="lg:col-span-7 border border-stone-300 bg-white overflow-hidden">
-              <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-stone-200">
-                <div className="relative aspect-square bg-[#f3efe8] overflow-hidden">
-                  <img
-                    src={lilacProduct.thumbUrl || '/ikea-thumbs/hasagac-lilac-sandalye.jpg'}
-                    alt="Kaynak ürün fotoğrafı — Hasağaç Lilac Modern Sandalye"
-                    loading="lazy"
-                    className="w-full h-full object-cover"
-                  />
-                  <span className="absolute top-3 left-3 px-2.5 py-1 bg-stone-950/85 text-white text-[10px] font-mono uppercase tracking-wider">
-                    01 · Kaynak Fotoğraf
-                  </span>
-                </div>
-                <div className="relative aspect-square bg-[#f6f3ed]">
-                  <model-viewer
-                    src={lilacProduct.glbUrl}
-                    ios-src={lilacIosSrc}
-                    alt={lilacProduct.name}
-                    ar
-                    ar-modes="scene-viewer quick-look webxr"
-                    ar-scale="fixed"
-                    camera-controls
-                    auto-rotate
-                    interaction-prompt="none"
-                    shadow-intensity="1.35"
-                    exposure="1.1"
-                    environment-image="neutral"
-                    camera-orbit="30deg 76deg auto"
-                    style={{ width: '100%', height: '100%' }}
-                  >
-                    <button slot="ar-button" style={{ display: 'none' }} aria-hidden="true" />
-                  </model-viewer>
-                  <span className="absolute top-3 left-3 px-2.5 py-1 bg-stone-950 text-white text-[10px] font-mono uppercase tracking-wider pointer-events-none">
-                    02 · Canlı 360° AR Modeli
-                  </span>
-                </div>
-              </div>
-              <div className="px-5 py-3.5 border-t border-stone-200 bg-[#faf8f4] flex flex-wrap items-center justify-between gap-3">
-                <div className="text-xs">
-                  <span className="font-bold text-stone-950">{lilacProduct.name}</span>
-                  <span className="text-stone-500 font-mono ml-2">
-                    4 Fotoğraftan 2K PBR · {lilacProduct.dimensionsCm}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setActiveState({ product: lilacProduct, mode: 'ar' })}
-                  className="text-xs font-bold text-stone-950 hover:text-[#9c7349] inline-flex items-center gap-1 transition"
-                >
-                  <span>Canlı AR&apos;da İncele</span>
-                  <ArrowUpRight className="w-3.5 h-3.5" />
-                </button>
+              {/* Temiz 4'lü Vitrin Seçici Alt Bar */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 border-t border-stone-200 divide-x divide-y sm:divide-y-0 divide-stone-200 text-xs">
+                {(
+                  [
+                    { id: 'compare' as const, no: '01', label: 'Önce / Sonra' },
+                    { id: 'dining' as const, no: '02', label: 'Yemek Odası' },
+                    { id: 'bedroom' as const, no: '03', label: 'Yatak Odası' },
+                    { id: 'product3d' as const, no: '04', label: 'Canlı 360° AR' },
+                  ] as const
+                ).map((t) => {
+                  const active = showcaseTab === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setShowcaseTab(t.id)}
+                      className={`px-3 py-3 text-left flex items-center gap-2 font-semibold transition ${
+                        active
+                          ? 'bg-stone-950 text-white'
+                          : 'bg-white text-stone-700 hover:bg-[#faf8f4] hover:text-stone-950'
+                      }`}
+                    >
+                      <span className="font-mono text-[10px] opacity-65">{t.no}</span>
+                      <span className="truncate">{t.label}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
-            {/* Sağ: Kurumsal Değer Anlatımı */}
+            {/* Sağ (5 sütun): Sade, Gerçekçi Mimari Değer Anlatımı */}
             <div className="lg:col-span-5 space-y-6">
               <div className="space-y-2.5">
                 <p className="text-[11px] font-mono uppercase tracking-[0.2em] text-[#9c7349]">
-                  02 / Fotoğraftan 1:1 3B &amp; Mimari Stüdyo
+                  MekanAR Platformu
                 </p>
                 <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-stone-950 leading-tight">
-                  CAD çiziminiz yoksa bile ürün fotoğraflarından 1:1 AR kataloğu kuruyoruz.
+                  Tek fotoğraf yükle, 3B oda kur ve sunum dosyanı dakikalar içinde hazırla.
                 </h2>
               </div>
 
               <p className="text-sm text-stone-600 leading-relaxed">
-                Mobilya üreticileri için showroom ürün fotoğraflarından santimetrik 2K PBR 3B
-                modeller üretiyor, hem iPhone/iPad (`.USDZ`) hem Android (`.GLB`) için otomatik QR
-                ve web entegrasyonu sağlıyoruz. İç mimarlık ofisleri ise tek Pinterest fotoğrafını
-                3B odaya çevirip müşteriyle canlı düzenliyor.
+                İç mimarlık ofisleri müşterinin getirdiği Pinterest fotoğrafını 15 saniyede
+                ölçülendirilmiş 3B odaya dönüştürüp duvar rengi, parke, duvar çıtası ve mobilyaları
+                canlı düzenler. Mobilya mağazaları ise yalnızca ürün fotoğrafından 1:1 ölçülü AR
+                kataloğu oluşturur.
               </p>
 
-              <div className="flex flex-wrap gap-3 pt-1">
+              {/* Fotoğraftan 3B Ürün Kanıt Şeridi (Kompakt & Anlaşılır) */}
+              <div className="border border-stone-200 bg-white p-4 flex items-center justify-between gap-4">
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <img
+                    src={lilacProduct.thumbUrl || '/ikea-thumbs/hasagac-lilac-sandalye.jpg'}
+                    alt={lilacProduct.name}
+                    className="w-14 h-14 object-cover border border-stone-200 shrink-0"
+                  />
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-mono uppercase tracking-wider text-[#9c7349]">
+                      Fotoğraftan 3B Örneği
+                    </p>
+                    <p className="text-xs font-bold text-stone-950 truncate mt-0.5">
+                      {lilacProduct.name}
+                    </p>
+                    <p className="text-[11px] text-stone-500 font-mono">{lilacProduct.dimensionsCm}</p>
+                  </div>
+                </div>
                 <button
                   type="button"
-                  onClick={() => {
-                    setGenMsg(null);
-                    setBuilderTab('ai');
-                    setShowBuilder(true);
-                  }}
-                  className="px-6 py-3.5 bg-stone-950 hover:bg-stone-800 text-white text-xs font-bold uppercase tracking-wider inline-flex items-center gap-2 transition"
+                  onClick={() => setActiveState({ product: lilacProduct, mode: 'ar' })}
+                  className="px-3 py-2 border border-stone-950 hover:bg-stone-950 hover:text-white text-stone-950 text-[11px] font-bold whitespace-nowrap shrink-0 transition"
                 >
-                  <Camera className="w-4 h-4" />
-                  <span>Fotoğraftan 3B Üret</span>
+                  AR&apos;da Gör
                 </button>
+              </div>
+
+              <div className="flex flex-wrap gap-3 pt-1">
+                <a
+                  href="/mimari"
+                  className="px-6 py-3.5 bg-stone-950 hover:bg-stone-800 text-white text-xs font-bold uppercase tracking-wider inline-flex items-center gap-2 transition whitespace-nowrap"
+                >
+                  <span>Mimari Stüdyoyu Aç</span>
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                </a>
                 <button
                   type="button"
                   onClick={() => {
@@ -1410,46 +1164,48 @@ export function App() {
                     setBuilderTab('cad');
                     setShowBuilder(true);
                   }}
-                  className="px-5 py-3.5 border border-stone-950 bg-white hover:bg-stone-950 hover:text-white text-stone-950 text-xs font-bold uppercase tracking-wider inline-flex items-center gap-2 transition"
+                  className="px-5 py-3.5 border border-stone-300 hover:border-stone-950 bg-white text-stone-950 text-xs font-bold uppercase tracking-wider inline-flex items-center gap-2 transition whitespace-nowrap"
                 >
-                  <Upload className="w-4 h-4" />
+                  <Upload className="w-3.5 h-3.5" />
                   <span>CAD Yükle</span>
                 </button>
               </div>
             </div>
           </div>
 
-          {/* 01–04 İnce Çizgili Mimari Bilgi Şeridi */}
+          {/* 01–04 İnce Çizgili Mimari Bilgi Sütunu */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 border-t border-l border-stone-300/80 bg-white">
             {[
               {
                 no: '01',
-                title: 'iPhone & iPad LiDAR AR',
-                desc: 'Optimize Apple Quick Look (.USDZ) çıktısıyla gerçek 1:1 sabit ölçek ve hatasız yatay zemin kilidi.',
+                title: '15 Saniyede 3B Oda',
+                desc: 'Herhangi bir salon, mutfak, banyo veya yatak odası fotoğrafı otomatik 3B sahneye dönüşür.',
               },
               {
                 no: '02',
-                title: 'Android ARCore Kamera',
-                desc: 'Uygulama indirmeden Chrome üzerinden tek dokunuşla mobilyayı gerçek odanın zeminine yerleştirme.',
+                title: 'Birebir V-Ray Render',
+                desc: 'Düzenlediğiniz 3B sahneden tek tıkla sunum kalitesinde gün ışığı ve akşam render çıktısı alın.',
               },
               {
                 no: '03',
-                title: 'Pinterest’ten 3B Oda',
-                desc: 'Mimari Stüdyoda Pinterest oda fotoğrafını duvar çıtası, parke ve mobilyalarıyla 15 saniyede 3B kurun.',
+                title: '3ds Max & A4 PDF Metraj',
+                desc: 'Projeyi doğrudan 3ds Max paketi olarak indirin ya da müşteriye boya ve parke metrajlı A4 PDF verin.',
               },
               {
                 no: '04',
-                title: 'Mağaza QR & E-Ticaret',
-                desc: 'Her ürün için oluşan QR kod fiyat etiketine basılır; ürün sayfanıza tek bağlantıyla Canlı AR eklenir.',
+                title: 'Uygulamasız 1:1 Canlı AR',
+                desc: 'Müşteri ürün QR kodunu okutur, iPhone veya Android kamerasıyla gerçek ölçüsünde odasına yerleştirir.',
               },
             ].map((item) => (
               <div
                 key={item.no}
-                className="p-6 sm:p-7 border-r border-b border-stone-300/80 flex flex-col justify-between gap-4"
+                className="p-6 border-r border-b border-stone-300/80 flex flex-col justify-between gap-4"
               >
                 <span className="text-xs font-mono text-[#9c7349]">{item.no}</span>
                 <div className="space-y-1.5">
-                  <h3 className="font-display text-[15px] font-bold text-stone-950">{item.title}</h3>
+                  <h3 className="font-display text-sm sm:text-[15px] font-bold text-stone-950">
+                    {item.title}
+                  </h3>
                   <p className="text-xs text-stone-600 leading-relaxed">{item.desc}</p>
                 </div>
               </div>
@@ -1458,20 +1214,20 @@ export function App() {
         </div>
       </section>
 
-      {/* BÖLÜM 04: 1:1 GERÇEK ÖLÇÜLÜ CANLI AR ÜRÜN KATALOĞU */}
+      {/* BÖLÜM 03: ARANABİLİR & SADELEŞTİRİLMİŞ 1:1 CANLI AR ÜRÜN KATALOĞU */}
       <main id="katalog" className="bg-white border-b border-stone-200">
         <div className="max-w-7xl mx-auto px-4 lg:px-10 py-16 lg:py-20">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-6 mb-6 border-b border-stone-200">
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-6 mb-6 border-b border-stone-200">
             <div className="space-y-1.5">
               <p className="text-[11px] font-mono uppercase tracking-[0.2em] text-[#9c7349]">
-                03 / 1:1 Canlı AR Ürün Kataloğu
+                1:1 Canlı AR Koleksiyonu
               </p>
               <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-stone-950">
-                Gerçek Santimetre Ölçülü 3B Koleksiyon
+                Hazır 3B Mobilya Kataloğu
               </h2>
-              <p className="text-sm text-stone-600 max-w-2xl">
-                Tüm parçalar zemin hizalı (`minY=0`), Apple `.USDZ` ve Android `.GLB` uyumludur.
-                Dilediğiniz ürünün QR kodunu okutarak anında kendi odanızda deneyebilirsiniz.
+              <p className="text-sm text-stone-600 max-w-xl">
+                İstediğin ürünü ara, QR kodla telefonunda gerçek ölçüsüyle dene ya da 3B odanın içine
+                yerleştir.
               </p>
             </div>
             <button
@@ -1481,102 +1237,122 @@ export function App() {
                 setBuilderTab('ai');
                 setShowBuilder(true);
               }}
-              className="py-3 px-4 border border-stone-950 hover:bg-stone-950 hover:text-white text-stone-950 text-xs font-bold transition whitespace-nowrap shrink-0 self-start sm:self-auto"
+              className="py-3 px-4 bg-stone-950 hover:bg-stone-800 text-white text-xs font-bold inline-flex items-center gap-1.5 transition whitespace-nowrap shrink-0 self-start lg:self-auto"
             >
-              + Kendi Ürününüzü Ekleyin
+              <Plus className="w-3.5 h-3.5" />
+              <span>Kendi Ürününü Ekle</span>
             </button>
           </div>
 
-          <div className="flex items-center gap-2 overflow-x-auto pb-8">
-            {(
-              [
-                { id: 'all', label: `Tümü (${products.length})` },
-                { id: 'table-chair', label: 'Sandalye & Masa' },
-                { id: 'seating', label: 'Koltuk & Berjer' },
-                { id: 'storage-bed', label: 'Depolama & Yatak' },
-                { id: 'studyo-cad', label: 'Özel & Stüdyo 3B' },
-                { id: 'ikea-cad', label: 'Resmi CAD' },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setFilterTab(tab.id)}
-                className={`px-3.5 py-2 text-xs font-semibold border transition whitespace-nowrap shrink-0 ${
-                  filterTab === tab.id
-                    ? 'border-stone-950 bg-stone-950 text-white'
-                    : 'border-stone-200 bg-[#faf8f4] text-stone-700 hover:border-stone-400'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
+          {/* Arama Çubuğu + Sade Kategori Sekmeleri */}
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-8">
+            <div className="relative w-full md:w-80 shrink-0">
+              <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={catalogSearch}
+                onChange={(e) => setCatalogSearch(e.target.value)}
+                placeholder="Ürün ara: sandalye, koltuk, sehpa..."
+                className="w-full pl-9 pr-8 py-2.5 bg-[#faf8f4] border border-stone-300 focus:border-stone-950 focus:bg-white focus:outline-none text-xs text-stone-950"
+              />
+              {catalogSearch && (
+                <button
+                  type="button"
+                  onClick={() => setCatalogSearch('')}
+                  aria-label="Aramayı temizle"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-950"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2 overflow-x-auto">
+              {(
+                [
+                  { id: 'all', label: `Tümü (${products.length})` },
+                  { id: 'seating', label: 'Koltuk & Berjer' },
+                  { id: 'table-chair', label: 'Sandalye & Masa' },
+                  { id: 'storage-bed', label: 'Yatak & Depolama' },
+                  { id: 'custom', label: 'Özel Üretim' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setFilterTab(tab.id)}
+                  className={`px-3.5 py-2 text-xs font-semibold border transition whitespace-nowrap shrink-0 ${
+                    filterTab === tab.id
+                      ? 'border-stone-950 bg-stone-950 text-white'
+                      : 'border-stone-200 bg-[#faf8f4] text-stone-700 hover:border-stone-500'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-            {filteredProducts.map((p, idx) => {
-              const orient = getOrientationGuide(p.dimensionsCm);
-              return (
+          {filteredProducts.length === 0 ? (
+            <div className="border border-stone-200 bg-[#faf8f4] py-14 px-6 text-center space-y-3">
+              <p className="text-sm font-semibold text-stone-900">
+                &ldquo;{catalogSearch}&rdquo; için eşleşen ürün bulunamadı.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setCatalogSearch('');
+                  setFilterTab('all');
+                }}
+                className="px-4 py-2 border border-stone-950 bg-white text-xs font-bold text-stone-950 hover:bg-stone-950 hover:text-white transition"
+              >
+                Tüm Ürünleri Göster
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+              {filteredProducts.map((p) => (
                 <article
                   key={p.id}
                   className="group border border-stone-200 hover:border-stone-900 flex flex-col bg-white transition"
                 >
-                  <div className="h-64 bg-[#f3efe8] border-b border-stone-200/80 flex items-center justify-center overflow-hidden relative">
+                  <div className="aspect-[4/3] bg-[#f5f3ee] border-b border-stone-200/80 flex items-center justify-center overflow-hidden relative">
                     {p.thumbUrl ? (
                       <img
                         src={p.thumbUrl}
                         alt={p.name}
                         loading="lazy"
-                        className={`w-full h-full transition duration-500 group-hover:scale-[1.04] ${
+                        className={`w-full h-full transition duration-500 group-hover:scale-[1.03] ${
                           p.id === 'hasagac-lilac-sandalye'
                             ? 'object-cover'
-                            : 'object-contain p-5'
+                            : 'object-contain p-6'
                         }`}
                       />
                     ) : (
-                      <model-viewer
-                        src={p.glbUrl}
-                        loading="lazy"
-                        camera-controls
-                        auto-rotate
-                        interaction-prompt="none"
-                        shadow-intensity="1"
-                        environment-image="neutral"
-                        style={{ width: '100%', height: '100%' }}
-                      />
+                      <div className="w-full h-full flex flex-col items-center justify-center gap-2 text-stone-500">
+                        <Layers className="w-6 h-6 text-stone-400" />
+                        <span className="text-[11px] font-medium">3B Model Hazır</span>
+                      </div>
                     )}
-                    <span className="absolute top-3 left-3.5 text-[10px] font-mono bg-white/90 px-1.5 py-0.5 text-stone-600 border border-stone-200/70">
-                      {String(idx + 1).padStart(2, '0')}
-                    </span>
                     {p.cloudStored && (
                       <button
                         type="button"
                         onClick={() => handleDeleteCloudItem(p)}
-                        className="absolute top-2.5 right-2.5 p-1.5 bg-white/90 hover:bg-stone-950 text-stone-600 hover:text-white border border-stone-200 transition"
+                        className="absolute top-3 right-3 p-1.5 bg-white/90 hover:bg-stone-950 text-stone-600 hover:text-white border border-stone-200 transition"
                         title="Kalıcı buluttan sil"
                         aria-label="Ürünü sil"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     )}
-                    <span className="absolute bottom-2.5 right-3 text-[10px] font-mono text-stone-700 bg-white/90 px-2 py-0.5 border border-stone-200/80">
-                      {orient === 'landscape' ? 'AR: 2.5–3 m' : 'AR: 1.5–2 m'}
-                    </span>
                   </div>
 
                   <div className="p-5 flex items-start justify-between gap-3 flex-1">
                     <div className="min-w-0">
-                      <p className="text-[10px] font-mono uppercase tracking-wider text-[#9c7349]">
-                        {p.category} ·{' '}
-                        {p.cloudStored
-                          ? 'Kalıcı Bulut'
-                          : p.source === 'ozel-cad'
-                          ? '2K PBR Özel'
-                          : p.source === 'studyo-cad'
-                          ? 'Stüdyo PBR'
-                          : 'Resmi CAD'}
+                      <p className="text-[11px] font-mono uppercase tracking-wider text-stone-400">
+                        {p.category}
                       </p>
-                      <h3 className="font-display text-sm font-bold text-stone-950 mt-1">
+                      <h3 className="font-display text-[15px] font-bold text-stone-950 mt-0.5 truncate">
                         {p.name}
                       </h3>
                       <p className="text-xs font-mono text-stone-500 mt-1">{p.dimensionsCm}</p>
@@ -1587,11 +1363,11 @@ export function App() {
                         setQrMode('ar');
                         setQrFor(p);
                       }}
-                      className="p-1.5 border border-stone-200 hover:border-stone-950 bg-white shrink-0 transition"
-                      aria-label="Canlı AR QR Kodu"
-                      title="Telefonda Canlı AR açmak için QR kod"
+                      className="p-2 border border-stone-200 hover:border-stone-950 bg-[#faf8f4] text-stone-700 hover:text-stone-950 shrink-0 transition"
+                      aria-label="Telefonda QR ile aç"
+                      title="Telefon kamerasıyla okutmak için QR kod"
                     >
-                      <QRCodeSVG value={qrUrl(p, 'ar')} size={50} />
+                      <QrCode className="w-4 h-4" />
                     </button>
                   </div>
 
@@ -1599,9 +1375,9 @@ export function App() {
                     <button
                       type="button"
                       onClick={() => setActiveState({ product: p, mode: 'ar' })}
-                      className="py-2.5 bg-stone-950 hover:bg-stone-800 text-white text-xs font-bold tracking-wide transition whitespace-nowrap"
+                      className="py-2.5 bg-stone-950 hover:bg-stone-800 text-white text-xs font-bold transition whitespace-nowrap"
                     >
-                      Canlı AR&apos;da Gör
+                      Canlı AR
                     </button>
                     <button
                       type="button"
@@ -1614,21 +1390,90 @@ export function App() {
                     </button>
                   </div>
                 </article>
-              );
-            })}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       </main>
 
+      {/* BÖLÜM 04: HİZMETLER & YETENEKLER (01–06 SADE MİMARİ GRİD) */}
+      <section id="hizmetler" className="bg-[#faf8f4] border-b border-stone-200">
+        <div className="max-w-7xl mx-auto px-4 lg:px-10 py-16 lg:py-20 space-y-10">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-mono uppercase tracking-[0.2em] text-[#9c7349]">
+                Platform Özellikleri
+              </p>
+              <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-stone-950">
+                Mimarlık ofisleri ve mobilya markaları için tek çatı
+              </h2>
+            </div>
+            <a
+              href="/mimari"
+              className="text-xs font-bold text-stone-950 hover:text-[#9c7349] inline-flex items-center gap-1.5 whitespace-nowrap transition"
+            >
+              <span>Tüm araçları stüdyoda dene</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </a>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 border-t border-l border-stone-300/80 bg-white">
+            {[
+              {
+                no: '01',
+                title: 'Pinterest Fotoğrafından 3B Oda',
+                desc: 'Salon, mutfak, banyo veya yatak odası fotoğrafını yükleyin; 60 gerçek mimari modülle oda saniyeler içinde 3B kurulsun.',
+              },
+              {
+                no: '02',
+                title: 'Tek Tıkla V-Ray Render',
+                desc: '3B sahnede yaptığınız tüm renk, kaplama ve yerleşim değişikliklerini gün ışığı veya akşam atmosferinde fotogerçekçi renderlayın.',
+              },
+              {
+                no: '03',
+                title: '3ds Max Paketi & A4 Müşteri PDF',
+                desc: 'Tasarlanan odayı tek tıkla 3ds Max kurulum paketi olarak dışa aktarın ya da boya ve parke metrajlı A4 sunum PDF’i üretin.',
+              },
+              {
+                no: '04',
+                title: 'Uygulamasız iPhone & Android AR',
+                desc: 'Müşteriler mağazada veya web sitenizde tek QR kod okutarak mobilyayı 1:1 gerçek santimetre ölçüsüyle kendi odasına koyar.',
+              },
+              {
+                no: '05',
+                title: 'Fotoğraftan 3B Ürün & CAD Dönüşümü',
+                desc: 'CAD çizimi olmayan mobilyaları 1–4 ürün fotoğrafından 3B modele çevirin ya da mevcut 3ds Max / OBJ dosyalarınızı 1:1 AR’a alın.',
+              },
+              {
+                no: '06',
+                title: '10 Marka Gerçek Malzeme Kütüphanesi',
+                desc: 'Jotun, AGT lambri, Çamsan, Kastamonu, VitrA ve Mermerit serilerini gerçek renk kodlarıyla duvar ve zeminde anında deneyin.',
+              },
+            ].map((srv) => (
+              <div
+                key={srv.no}
+                className="p-7 border-r border-b border-stone-300/80 flex flex-col justify-between gap-5"
+              >
+                <span className="text-xs font-mono text-[#9c7349]">{srv.no}</span>
+                <div className="space-y-2">
+                  <h3 className="font-display text-base font-bold text-stone-950">{srv.title}</h3>
+                  <p className="text-xs text-stone-600 leading-relaxed">{srv.desc}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
       {/* BÖLÜM 05: SEKTÖR REFERANSLARI (KESİNTİSİZ AKAN YORUM NEHRİ) */}
-      <section id="yorumlar" className="bg-[#faf8f4] border-b border-stone-200 py-16 overflow-hidden">
+      <section id="yorumlar" className="bg-white border-b border-stone-200 py-16 overflow-hidden">
         <div className="max-w-7xl mx-auto px-4 lg:px-10 mb-10 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
           <div className="space-y-1.5">
             <p className="text-[11px] font-mono uppercase tracking-[0.2em] text-[#9c7349]">
-              04 / Sektör Değerlendirmeleri
+              Sektör Değerlendirmeleri
             </p>
             <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-stone-950">
-              Showroom ve iç mimarlık ofislerinden geri bildirimler
+              Showroom ve iç mimarlık ofislerinden görüşler
             </h2>
           </div>
           <p className="text-xs text-stone-500">İnegöl · Masko · Modoko · Kayseri · Ankara Siteler</p>
@@ -1639,12 +1484,12 @@ export function App() {
             {[...SECTOR_REVIEWS, ...SECTOR_REVIEWS].map((rev, idx) => (
               <blockquote
                 key={`${rev.name}-${idx}`}
-                className="w-[320px] sm:w-[370px] shrink-0 border border-stone-200 bg-white p-6 flex flex-col justify-between gap-5"
+                className="w-[320px] sm:w-[370px] shrink-0 border border-stone-200 bg-[#faf8f4] p-6 flex flex-col justify-between gap-5"
               >
                 <p className="text-xs sm:text-[13px] text-stone-700 leading-relaxed">
                   &ldquo;{rev.quote}&rdquo;
                 </p>
-                <footer className="pt-4 border-t border-stone-100">
+                <footer className="pt-4 border-t border-stone-200/80">
                   <p className="text-xs font-bold text-stone-950">{rev.name}</p>
                   <p className="text-[11px] text-stone-500 mt-0.5">{rev.role}</p>
                 </footer>
@@ -1655,22 +1500,22 @@ export function App() {
       </section>
 
       {/* BÖLÜM 06: MİMARİ GALERİ (2x2) & KURUMSAL İLETİŞİM + HARİTA */}
-      <section id="galeri" className="bg-white border-b border-stone-200">
+      <section id="galeri" className="bg-[#faf8f4] border-b border-stone-200">
         <div className="max-w-7xl mx-auto px-4 lg:px-10 py-16 lg:py-20">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10">
             <div className="space-y-1.5">
               <p className="text-[11px] font-mono uppercase tracking-[0.2em] text-[#9c7349]">
-                05 / Mimari Stüdyo &amp; Showroom Galerisi
+                Mekân Galerisi
               </p>
               <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-stone-950">
-                Gerçek mekânlarda 3B yerleşim ve canlı AR sunum sahneleri
+                Gerçek mekânlarda 3B yerleşim ve canlı AR sahneleri
               </h2>
             </div>
             <a
               href="/mimari"
-              className="px-5 py-3 border border-stone-950 hover:bg-stone-950 hover:text-white text-stone-950 text-xs font-bold transition whitespace-nowrap shrink-0 self-start sm:self-auto"
+              className="px-5 py-3 border border-stone-950 bg-white hover:bg-stone-950 hover:text-white text-stone-950 text-xs font-bold transition whitespace-nowrap shrink-0 self-start sm:self-auto"
             >
-              Mimari 3B Stüdyoya Geç →
+              Mimari Stüdyoya Geç →
             </a>
           </div>
 
@@ -1687,42 +1532,41 @@ export function App() {
                 img: '/rooms/ar-studio-editorial.jpg',
                 no: '02',
                 title: 'Doğal Gün Işığında Zemin Kilidi',
-                sub: 'iPhone & iPad LiDAR ile kaymayan gerçek temas gölgesi',
+                sub: 'iPhone ve Android kamerasında kaymayan gerçek temas gölgesi',
                 preset: DEMO_STUDIO_PRESETS[1],
               },
               {
                 img: PRESET_ROOM_IMAGES.living,
                 no: '03',
                 title: '3B Oda Stüdyosu · Balıksırtı Meşe',
-                sub: '10 marka gerçek parke, duvar boyası ve çıta panelleri',
+                sub: '10 marka gerçek parke, duvar boyası ve 3B çıta panelleri',
                 preset: DEMO_STUDIO_PRESETS[0],
               },
               {
                 img: PRESET_ROOM_IMAGES.grand,
                 no: '04',
-                title: 'Traverten Galeri & Pinterest → 3B',
+                title: 'Traverten Galeri & Fotoğraftan 3B',
                 sub: 'Tek ilham fotoğrafından saniyeler içinde gezilebilir 3B oda',
                 preset: DEMO_STUDIO_PRESETS[2],
               },
             ].map((card) => (
               <article
                 key={card.no}
-                className="group border border-stone-200 bg-[#faf8f4] overflow-hidden flex flex-col"
+                className="group border border-stone-200 bg-white overflow-hidden flex flex-col"
               >
                 <div className="aspect-[16/10] bg-stone-100 overflow-hidden relative border-b border-stone-200">
                   <img
                     src={card.img}
                     alt={card.title}
                     loading="lazy"
-                    className="w-full h-full object-cover transition duration-700 group-hover:scale-[1.04]"
+                    className="w-full h-full object-cover transition duration-700 group-hover:scale-[1.03]"
                   />
-                  <span className="absolute bottom-3 right-3 bg-stone-950/90 text-white text-[10px] font-mono px-2.5 py-1">
-                    {card.preset.dimensionsLabel}
-                  </span>
                 </div>
                 <div className="p-5 flex items-center justify-between gap-4">
                   <div className="min-w-0">
-                    <p className="text-[10px] font-mono text-[#9c7349]">{card.no} / SAHNE</p>
+                    <p className="text-[10px] font-mono text-[#9c7349]">
+                      {card.no} · {card.preset.dimensionsLabel}
+                    </p>
                     <h3 className="font-display text-sm sm:text-base font-bold text-stone-950 mt-0.5">
                       {card.title}
                     </h3>
@@ -1749,28 +1593,28 @@ export function App() {
       </section>
 
       {/* İLETİŞİM, ENTEGRASYON & HARİTA */}
-      <section id="iletisim" className="bg-[#faf8f4] border-b border-stone-200">
+      <section id="iletisim" className="bg-white border-b border-stone-200">
         <div className="max-w-7xl mx-auto px-4 lg:px-10 py-16 lg:py-20 grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
-          {/* Sol: İletişim Bilgileri, 1 Satır Entegrasyon & Harita */}
+          {/* Sol: Kurumsal Bilgiler, Örnek Bağlantı & Harita */}
           <div className="lg:col-span-6 space-y-6">
             <div className="space-y-2">
               <p className="text-[11px] font-mono uppercase tracking-[0.2em] text-[#9c7349]">
-                06 / Entegrasyon &amp; İletişim
+                İletişim &amp; Kurumsal Pilot
               </p>
               <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-stone-950">
                 Koleksiyonunuzu 1:1 Canlı AR&apos;a taşıyalım
               </h2>
               <p className="text-sm text-stone-600 leading-relaxed">
-                Web sitenizdeki ürün sayfasına tek bağlantıyla &ldquo;Odanda Canlı Gör&rdquo;
-                butonu ekleyin ya da showroom etiketlerine QR kod basın.
+                Web sitenizdeki ürün sayfasına tek bağlantıyla &ldquo;Odanda Canlı Gör&rdquo; butonu
+                ekleyin ya da showroom etiketlerine QR kod basın.
               </p>
             </div>
 
-            <div className="border border-stone-200 bg-white p-5 space-y-3">
+            <div className="border border-stone-200 bg-[#faf8f4] p-5 space-y-3">
               <p className="text-[10px] font-mono uppercase tracking-wider text-stone-500">
-                Örnek Canlı AR Bağlantısı (Hasağaç Lilac Sandalye)
+                Örnek Canlı AR Bağlantısı
               </p>
-              <div className="flex items-center gap-2 bg-[#faf8f4] border border-stone-200 px-3 py-2.5 text-xs font-mono text-stone-700 overflow-hidden">
+              <div className="flex items-center gap-2 bg-white border border-stone-200 px-3 py-2.5 text-xs font-mono text-stone-700 overflow-hidden">
                 <span className="truncate flex-1">{embedSampleUrl}</span>
                 <button
                   type="button"
@@ -1811,15 +1655,14 @@ export function App() {
             </div>
           </div>
 
-          {/* Sağ: 3 Alanlı Sade Kurumsal Pilot Formu */}
-          <div className="lg:col-span-6 border border-stone-200 bg-white p-6 sm:p-8">
+          {/* Sağ: 3 Alanlı Sade Pilot Formu */}
+          <div className="lg:col-span-6 border border-stone-200 bg-[#faf8f4] p-6 sm:p-8">
             <div className="border-b border-stone-200 pb-4 mb-5">
               <h3 className="font-display text-lg font-bold text-stone-950">
                 Ücretsiz Showroom &amp; Ofis Pilotu İsteyin
               </h3>
               <p className="text-xs text-stone-600 mt-1">
-                Koleksiyonunuzdan 1 ürününüzü ücretsiz 1:1 Canlı AR&apos;a alıp kendi mağazanızda
-                birlikte test edelim.
+                1 ürününüzü ücretsiz 1:1 Canlı AR&apos;a alıp kendi mağazanızda birlikte test edelim.
               </p>
             </div>
 
@@ -1859,7 +1702,7 @@ export function App() {
                     value={demoCompany}
                     onChange={(e) => setDemoCompany(e.target.value)}
                     placeholder="Örn: Hasağaç Mobilya · İnegöl"
-                    className="w-full px-3.5 py-2.5 bg-[#faf8f4] border border-stone-300 focus:border-stone-950 focus:bg-white focus:outline-none text-xs text-stone-950"
+                    className="w-full px-3.5 py-2.5 bg-white border border-stone-300 focus:border-stone-950 focus:outline-none text-xs text-stone-950"
                   />
                 </div>
                 <div>
@@ -1871,7 +1714,7 @@ export function App() {
                     value={demoContact}
                     onChange={(e) => setDemoContact(e.target.value)}
                     placeholder="05XX XXX XX XX veya satis@firmaniz.com"
-                    className="w-full px-3.5 py-2.5 bg-[#faf8f4] border border-stone-300 focus:border-stone-950 focus:bg-white focus:outline-none text-xs text-stone-950"
+                    className="w-full px-3.5 py-2.5 bg-white border border-stone-300 focus:border-stone-950 focus:outline-none text-xs text-stone-950"
                   />
                 </div>
                 <div>
@@ -1883,14 +1726,14 @@ export function App() {
                     value={demoNote}
                     onChange={(e) => setDemoNote(e.target.value)}
                     placeholder="Örn: Sandalye ve yemek odası koleksiyonumuz için 1:1 Canlı AR testi istiyoruz."
-                    className="w-full px-3.5 py-2.5 bg-[#faf8f4] border border-stone-300 focus:border-stone-950 focus:bg-white focus:outline-none text-xs text-stone-950 resize-none"
+                    className="w-full px-3.5 py-2.5 bg-white border border-stone-300 focus:border-stone-950 focus:outline-none text-xs text-stone-950 resize-none"
                   />
                 </div>
                 <button
                   type="submit"
                   className="w-full py-3.5 bg-stone-950 hover:bg-stone-800 text-white text-xs font-bold uppercase tracking-wider transition"
                 >
-                  Ücretsiz 1:1 AR Pilotu İste
+                  Ücretsiz Pilot Talep Et
                 </button>
               </form>
             )}
@@ -1899,25 +1742,25 @@ export function App() {
       </section>
 
       {/* Kurumsal Footer */}
-      <footer className="bg-[#0a0a09] text-stone-400">
+      <footer className="bg-[#0b0b0a] text-stone-400">
         <div className="max-w-7xl mx-auto px-4 lg:px-10 py-9 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs">
           <div className="flex items-center gap-2.5 text-white">
             <span className="font-display font-bold tracking-tight">MekanAR</span>
             <span className="text-stone-600">·</span>
-            <span className="text-stone-400">1:1 Canlı AR &amp; Mimari 3B Stüdyo Platformu</span>
+            <span className="text-stone-400">Mimari 3B Stüdyo &amp; 1:1 Canlı AR</span>
           </div>
           <div className="flex items-center gap-6 text-[11px]">
-            <a href="#sahne" className="hover:text-white transition whitespace-nowrap">
-              Sahne
-            </a>
-            <a href="#ozellikler" className="hover:text-white transition whitespace-nowrap">
-              Özellikler
+            <a href="#studyo" className="hover:text-white transition whitespace-nowrap">
+              Stüdyo
             </a>
             <a href="#katalog" className="hover:text-white transition whitespace-nowrap">
               Katalog
             </a>
+            <a href="#hizmetler" className="hover:text-white transition whitespace-nowrap">
+              Hizmetler
+            </a>
             <a href="/mimari" className="hover:text-white transition whitespace-nowrap">
-              3B Stüdyo
+              Mimari 3B
             </a>
             <a href="#iletisim" className="hover:text-white transition whitespace-nowrap">
               İletişim
@@ -1930,9 +1773,9 @@ export function App() {
       <div className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-stone-200 px-3 py-2 flex items-center gap-2">
         <a
           href="/mimari"
-          className="flex-1 py-2.5 text-center border border-stone-300 text-stone-950 text-xs font-bold whitespace-nowrap"
+          className="flex-1 py-2.5 text-center bg-stone-950 text-white text-xs font-bold whitespace-nowrap"
         >
-          3B Stüdyo
+          Mimari Stüdyo
         </a>
         <button
           type="button"
@@ -1942,10 +1785,21 @@ export function App() {
               mode: 'ar',
             })
           }
-          className="flex-1 py-2.5 bg-stone-950 text-white text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap"
+          className="flex-1 py-2.5 border border-stone-950 text-stone-950 text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap"
         >
           <Camera className="w-3.5 h-3.5" />
           <span>Canlı AR</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setGenMsg(null);
+            setBuilderTab('ai');
+            setShowBuilder(true);
+          }}
+          className="px-3 py-2.5 border border-stone-300 text-stone-800 text-xs font-semibold whitespace-nowrap"
+        >
+          + 3B
         </button>
       </div>
 
