@@ -8,7 +8,12 @@ import { buildParametricObject3D } from './parametricFurniture';
 import { buildArchitecturalRoom, type BuiltRoomResult } from './roomGeometryBuilder';
 import type { Scene3dsMaxContext } from './export3dsMax';
 import { computeSolarLighting } from './solarMath';
-import { findAttachedChildren, resolveHorizontalMove3D, resolveVerticalMove3D } from './surfacePhysics';
+import {
+  clampPositionToProjectWalls,
+  findAttachedChildren,
+  resolveHorizontalMove3D,
+  resolveVerticalMove3D,
+} from './surfacePhysics';
 import { getHouseBounds, getWallLengthM, type ArchPlacedObject, type ArchRoomProject, type ArchSelection, type WallId } from './types';
 
 interface RoomRect2D {
@@ -196,6 +201,7 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
     const dragRef = useRef<{
       id: string;
       hx: number;
+      hy: number;
       hz: number;
       px: number;
       py: number;
@@ -209,6 +215,9 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
       lastClientY: number;
       useScreenDelta: boolean;
       verticalDrag: boolean;
+      isWallDrag: boolean;
+      wallAxis: 'x' | 'z';
+      wallAllowFreeY: boolean;
       moved: boolean;
       wasSelected: boolean;
       attachedChildren: Array<{ id: string; startX: number; startY: number; startZ: number }>;
@@ -1331,17 +1340,40 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
       const eng = engineRef.current;
       const ray = getRay(clientX, clientY);
       if (!eng || !ray) return null;
+      // Guard against near-parallel grazing rays in ALL camera modes (prevents wall/eye-level drag explosions!)
+      if (Math.abs(ray.ray.direction.y) < 0.085) return null;
       const hit = new THREE.Vector3();
       const ok = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -planeY), hit);
       if (!ok) return null;
-      // Guard against horizon blow-ups when standing at 1.65m eye height in Kapıdan Gez mode
-      if (camModeRef.current === 'inside') {
-        const toHit = hit.clone().sub(eng.camera.position);
-        if (toHit.dot(ray.ray.direction) <= 0.05) return null;
-        const p = projectRef.current;
-        const maxReach = Math.max(12, Math.max(p.widthM, p.depthM) * 3.0);
-        if (toHit.length() > maxReach) return null;
-      }
+      const toHit = hit.clone().sub(eng.camera.position);
+      if (toHit.dot(ray.ray.direction) <= 0.05) return null;
+      const p = projectRef.current;
+      const maxReach = Math.max(16, Math.max(p.widthM, p.depthM) * 3.5);
+      if (toHit.length() > maxReach) return null;
+      return hit;
+    };
+
+    const raycastWallPlane = (
+      clientX: number,
+      clientY: number,
+      wallAxis: 'x' | 'z',
+      planeCoord: number
+    ): THREE.Vector3 | null => {
+      const eng = engineRef.current;
+      const ray = getRay(clientX, clientY);
+      if (!eng || !ray) return null;
+      // wallAxis === 'x' means object slides along X on a north/south wall (fixed Z = planeCoord)
+      // wallAxis === 'z' means object slides along Z on a west/east wall (fixed X = planeCoord)
+      const normal = wallAxis === 'x' ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(1, 0, 0);
+      if (Math.abs(ray.ray.direction.dot(normal)) < 0.09) return null;
+      const plane = new THREE.Plane(normal, -planeCoord);
+      const hit = new THREE.Vector3();
+      if (!ray.ray.intersectPlane(plane, hit)) return null;
+      const toHit = hit.clone().sub(eng.camera.position);
+      if (toHit.dot(ray.ray.direction) <= 0.05) return null;
+      const p = projectRef.current;
+      const maxReach = Math.max(18, Math.max(p.widthM, p.depthM) * 4.0);
+      if (toHit.length() > maxReach) return null;
       return hit;
     };
 
@@ -1439,9 +1471,38 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
       if (hitObjId) {
         const obj = projectRef.current.objects.find((o) => o.id === hitObjId);
         if (obj) {
-          const pt = isInside ? null : raycastPlaneY(e.clientX, e.clientY, obj.y);
-          // In Kapıdan Gez (1.65m eye height), always use horizon-safe camera-relative screen delta (push UP = ileri, pull DOWN = geri, LEFT/RIGHT = yan)!
-          const useScreenDelta = isInside || !pt;
+          const isWallDrag = obj.mountMode === 'wall';
+          const wallAxis: 'x' | 'z' =
+            obj.attachedWall === 'west' || obj.attachedWall === 'east'
+              ? 'z'
+              : obj.attachedWall === 'north' || obj.attachedWall === 'south'
+              ? 'x'
+              : Math.abs(Math.sin(obj.rot)) > 0.7
+              ? 'z'
+              : 'x';
+          const wallAllowFreeY =
+            isWallDrag &&
+            (obj.y > 0.05 ||
+              obj.depthM <= 0.45 ||
+              obj.parametricKind === 'wall_clock' ||
+              obj.parametricKind === 'wall_art' ||
+              obj.parametricKind === 'wall_mirror' ||
+              obj.parametricKind === 'bathroom_mirror' ||
+              obj.parametricKind === 'wall_tv' ||
+              obj.parametricKind === 'wall_shelf' ||
+              obj.parametricKind === 'wall_sconce' ||
+              obj.parametricKind === 'kitchen_upper_cabinet' ||
+              obj.parametricKind === 'range_hood' ||
+              obj.parametricKind === 'shower_set' ||
+              obj.parametricKind === 'towel_warmer' ||
+              obj.parametricKind === 'radiator' ||
+              obj.parametricKind === 'ac_unit');
+          const wallHit = isWallDrag
+            ? raycastWallPlane(e.clientX, e.clientY, wallAxis, wallAxis === 'x' ? obj.z : obj.x)
+            : null;
+          const pt = isWallDrag ? wallHit : isInside ? null : raycastPlaneY(e.clientX, e.clientY, obj.y);
+          // In Kapıdan Gez (1.65m eye height) or grazing floor angles, use smooth screen-space delta; wall items use direct vertical wall-plane raycast!
+          const useScreenDelta = isWallDrag ? !wallHit : isInside || !pt;
           const verticalDrag = dragAxisRef.current === 'y' || e.shiftKey;
           e.stopPropagation();
           const wasSelected = selectionRef.current?.type === 'object' && selectionRef.current.id === hitObjId;
@@ -1455,6 +1516,7 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
           dragRef.current = {
             id: hitObjId,
             hx: pt ? pt.x : obj.x,
+            hy: pt ? pt.y : obj.y,
             hz: pt ? pt.z : obj.z,
             px: obj.x,
             py: obj.y,
@@ -1468,6 +1530,9 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
             lastClientY: e.clientY,
             useScreenDelta,
             verticalDrag,
+            isWallDrag,
+            wallAxis,
+            wallAllowFreeY,
             moved: false,
             wasSelected,
             attachedChildren,
@@ -1548,6 +1613,76 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
         for (const ch of d.attachedChildren) {
           const cm = eng.mountedObjects.get(ch.id);
           if (cm) cm.root.position.set(ch.startX + (d.liveX - d.px), Math.max(0, ch.startY + dy), ch.startZ + (d.liveZ - d.pz));
+        }
+        eng.scheduleRender(false);
+        return;
+      }
+
+      // Direct 1:1 cursor-locked WALL-PLANE drag for wall clocks, art, mirrors, TVs, upper cabinets, shelves, hoods, sconces & shower sets!
+      if (d.isWallDrag) {
+        const planeCoord = d.wallAxis === 'x' ? d.pz : d.px;
+        const wpt = !d.useScreenDelta ? raycastWallPlane(e.clientX, e.clientY, d.wallAxis, planeCoord) : null;
+        let nextX = d.px;
+        let nextY = d.py;
+        let nextZ = d.pz;
+
+        if (wpt) {
+          if (d.wallAxis === 'x') nextX = d.px + (wpt.x - d.hx);
+          else nextZ = d.pz + (wpt.z - d.hz);
+          if (d.wallAllowFreeY) nextY = d.py + (wpt.y - d.hy);
+        } else {
+          // Edge-on fallback: smooth camera-right horizontal slide along wall + vertical up/down
+          const dxPx = e.clientX - d.lastClientX;
+          const dyPx = e.clientY - d.lastClientY;
+          const dir = new THREE.Vector3();
+          eng.camera.getWorldDirection(dir);
+          dir.y = 0;
+          if (dir.lengthSq() < 1e-6) dir.set(0, 0, -1);
+          else dir.normalize();
+          const camRight = new THREE.Vector3(-dir.z, 0, dir.x);
+          const distToObj = Math.max(1.2, Math.hypot(d.liveX - eng.camera.position.x, d.liveZ - eng.camera.position.z));
+          const scale = Math.min(0.014, Math.max(0.004, distToObj * 0.0026));
+          if (d.wallAxis === 'x') {
+            const sign = camRight.x >= 0 ? 1 : -1;
+            nextX = d.liveX + dxPx * scale * sign;
+          } else {
+            const sign = camRight.z >= 0 ? 1 : -1;
+            nextZ = d.liveZ + dxPx * scale * sign;
+          }
+          nextY = d.wallAllowFreeY ? d.liveY - dyPx * scale : d.liveY;
+        }
+        d.lastClientX = e.clientX;
+        d.lastClientY = e.clientY;
+
+        // Clamp cleanly inside room/house perimeter along the wall & floor-to-ceiling vertically
+        const clamped = clampPositionToProjectWalls(
+          p,
+          nextX,
+          nextZ,
+          obj.rot,
+          Math.max(0.06, obj.widthM * 0.5),
+          Math.max(0.03, obj.depthM * 0.5)
+        );
+        if (d.wallAxis === 'x') {
+          d.liveX = clamped.x;
+          d.liveZ = d.pz;
+        } else {
+          d.liveX = d.px;
+          d.liveZ = clamped.z;
+        }
+        const maxY = Math.max(0, p.ceilingM - Math.max(0.04, obj.heightM) - 0.02);
+        d.liveY = d.wallAllowFreeY ? Math.max(0, Math.min(maxY, Number(nextY.toFixed(3)))) : d.py;
+        d.moved = true;
+        hitObstacleRef.current = false;
+
+        const mounted = eng.mountedObjects.get(d.id);
+        if (mounted) mounted.root.position.set(d.liveX, d.liveY, d.liveZ);
+        const dx = d.liveX - d.px;
+        const dy = d.liveY - d.py;
+        const dz = d.liveZ - d.pz;
+        for (const ch of d.attachedChildren) {
+          const cm = eng.mountedObjects.get(ch.id);
+          if (cm) cm.root.position.set(ch.startX + dx, Math.max(0, ch.startY + dy), ch.startZ + dz);
         }
         eng.scheduleRender(false);
         return;

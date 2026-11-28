@@ -293,7 +293,7 @@ function parseJsonResponse(rawText) {
 }
 
 const VALID_ARCHETYPES =
-  '"sofa" | "armchair" | "coffee_table_round" | "coffee_table_rect" | "dining_table" | "dining_chair" | "bar_stool" | "desk" | "office_chair" | "vanity_table" | "bed_frame" | "nightstand" | "wardrobe" | "bookshelf" | "sideboard" | "console_table" | "tv_baza" | "tv_wall_unit" | "wall_tv" | "wall_shelf" | "linear_fireplace" | "fireplace_marble" | "kitchen_counter" | "kitchen_upper_cabinet" | "kitchen_island" | "fridge" | "kitchen_appliance" | "toilet_wc" | "bathroom_vanity" | "shower_cabin" | "washer" | "decorative_vase" | "potted_plant" | "chandelier" | "floor_lamp" | "table_lamp" | "rug_custom" | "wall_mirror" | "wall_art" | "ottoman" | "stairs" | "ac_unit"';
+  '"sofa" | "l_sofa" | "armchair" | "coffee_table_round" | "coffee_table_rect" | "dining_table" | "dining_chair" | "dining_bench" | "bar_stool" | "desk" | "office_chair" | "vanity_table" | "bed_frame" | "nightstand" | "wardrobe" | "dresser" | "coat_rack" | "bookshelf" | "sideboard" | "console_table" | "tv_baza" | "tv_wall_unit" | "wall_tv" | "wall_shelf" | "linear_fireplace" | "fireplace_marble" | "kitchen_counter" | "kitchen_upper_cabinet" | "kitchen_island" | "kitchen_pantry" | "range_hood" | "built_in_oven" | "dishwasher" | "fridge" | "kitchen_appliance" | "toilet_wc" | "bathroom_vanity" | "sink_faucet" | "shower_cabin" | "shower_set" | "bathtub" | "towel_warmer" | "bathroom_mirror" | "bathroom_shelf" | "laundry_basket" | "washer" | "decorative_vase" | "potted_plant" | "chandelier" | "floor_lamp" | "table_lamp" | "wall_sconce" | "wall_clock" | "radiator" | "rug_custom" | "wall_mirror" | "wall_art" | "ottoman" | "stairs" | "ac_unit"';
 
 async function callOpenAICompatibleVision({ endpoint, apiKey, models, prompt, imageDataUrls, label, extraHeaders = {} }) {
   if (!apiKey) throw new Error(`${label} anahtarı eksik.`);
@@ -608,15 +608,31 @@ RULES (Output ONLY compact valid JSON immediately, NO prose, NO markdown):
   * Tall floor-to-ceiling marble chimney tower (heightCm 220..280): ONLY then use parametricKind="fireplace_marble"!
   * Separate wall-mounted TV above a tv_baza or linear_fireplace: ALWAYS emit BOTH the baza/fireplace AND a separate "wall_tv" with anchorToId="<baza id>", relation="above", elevationCm=95..120!
   * Floating wall shelves / open wood cubby boxes beside a TV panel: use parametricKind="wall_shelf", mountMode="wall", with exact elevationCm (e.g. 125, 185)!
-- KITCHEN & BATHROOM ARCHITECTURAL RULES (CRITICAL FOR ANY KITCHEN OR BATHROOM PHOTO!):
-  * CLOSED KITCHEN UPPER WALL CABINETS ("Mutfak Üst Dolabı"): ALWAYS use parametricKind="kitchen_upper_cabinet", mountMode="wall", elevationCm=145..155, depthCm=35..40, heightCm=90..125! NEVER classify closed kitchen upper cabinets as "bookshelf" or "wall_shelf"! If an L-shaped kitchen has upper cabinets on TWO walls (e.g. "west" + "north"), emit TWO separate "kitchen_upper_cabinet" entries (one on "west", one on "north")!
-  * LOWER KITCHEN BASE CABINETS & COUNTERTOP ("Mutfak Alt Tezgahı"): ALWAYS emit parametricKind="kitchen_counter", mountMode="wall", elevationCm=0, depthCm=60..65, heightCm=88..92 (with primaryColorHex = cabinet door color, accentColorHex = countertop surface color like #f4f3ef white!). For L-shaped counters, emit one on each wall ("west" + "north")! NEVER omit the lower kitchen counters behind a breakfast bar!
-  * KITCHEN ISLAND / BREAKFAST BAR / PENINSULA ("Mutfak Adası / Kahvaltı Barı"): ALWAYS use parametricKind="kitchen_island" (NEVER "dining_table"!), heightCm=90..95!
-  * BAR STOOLS ("Bar Taburesi / Ada Taburesi"): ALWAYS use parametricKind="bar_stool" (NEVER "dining_chair"!), widthCm=38..44, depthCm=38..44, heightCm=72..84, anchorToId="<kitchen_island id>", relation="in_front_of"!
-  * REFRIGERATOR / BUILT-IN TALL FRIDGE TOWER ("Buzdolabı / Ankastre Boy Dolap"): ALWAYS use parametricKind="fridge" (NEVER "wardrobe"!), mountMode="wall", heightCm=210..265!
-  * COFFEE MAKERS, KETTLES, TOASTERS, MICROWAVES ("Kahve Makinesi / Kettle / Küçük Ev Aleti"): ALWAYS use parametricKind="kitchen_appliance" (NEVER "decorative_vase"!), compact widthCm=20..35, depthCm=20..32, heightCm=22..38, anchorToId="<kitchen_counter id>", relation="on_top_of"!
-  * SINGLE GLASS GLOBE / BAR PENDANTS ("Cam Küre Sarkıt"): use parametricKind="chandelier", compact widthCm=26..36, depthCm=26..36, heightCm=90..130, nameTr including "Cam Küre Sarkıt"!
-  * BATHROOM ITEMS: ALWAYS use "toilet_wc" (klozet), "bathroom_vanity" (lavabo dolabı), "shower_cabin" (duşakabin), "washer" (çamaşır makinesi)!
+- 3D PERSPECTIVE WALL-PLANE RULE (CRITICAL — NEVER PUT LEFT/RIGHT WALL ITEMS ON THE NORTH WALL!):
+  * ALWAYS determine suggestedWall by inspecting WHICH 3D ARCHITECTURAL WALL PLANE the object touches in perspective — NEVER guess from 2D pixel X alone!
+  * In 1-point perspective room photos, objects on the receding LEFT wall ("west") — such as windows, wall clocks, wall shelves, mirrors, sconces, or counters running from front-left toward the back-left corner — appear foreshortened/angled AND may sit near 45-65% horizontal pixel X near the corner! They MUST STILL have suggestedWall="west" (with relativeZ from -0.82 near back corner to +0.80 near foreground) and facingDeg=90!
+  * Likewise objects on the receding RIGHT wall MUST have suggestedWall="east" (facingDeg=-90). ONLY items flat-on facing straight at the camera belong to suggestedWall="north" (facingDeg=0)!
+- KITCHEN, BATHROOM, LIVING & ENTRYWAY COMPLETE ARCHETYPE RULES (USE THE EXACT REAL PRODUCT — NEVER SUBSTITUTE WRONG FURNITURE!):
+  * CLOSED KITCHEN UPPER WALL CABINETS ("Mutfak Üst Dolabı"): ALWAYS use parametricKind="kitchen_upper_cabinet", mountMode="wall", elevationCm=145..155, depthCm=35..40, heightCm=90..125! NEVER classify closed kitchen upper cabinets as "bookshelf" or "wall_shelf"! If an L-shaped kitchen has upper cabinets on TWO walls (e.g. "west" + "north"), emit TWO separate "kitchen_upper_cabinet" entries!
+  * LOWER KITCHEN BASE CABINETS & COUNTERTOP ("Mutfak Alt Tezgahı"): ALWAYS emit parametricKind="kitchen_counter", mountMode="wall", elevationCm=0, depthCm=60..65, heightCm=88..92, primaryColorHex=EXACT CABINET DOOR COLOR (e.g. #f5f4f0 white!), accentColorHex=EXACT COUNTERTOP SURFACE COLOR (e.g. #c6a57e light oak wood OR #f3f2ee white quartz!). For L-shaped counters, emit TWO entries ("west" + "north")!
+  * KITCHEN ISLAND / BREAKFAST BAR / PENINSULA: ALWAYS "kitchen_island" (NEVER "dining_table"!), heightCm=90..95!
+  * BAR STOOLS: ALWAYS "bar_stool" (NEVER "dining_chair"!), widthCm=38..44, depthCm=38..44, heightCm=72..84, anchorToId="<kitchen_island id>", relation="in_front_of"!
+  * RANGE HOOD / EXTRACTOR ("Davlumbaz / Aspiratör"): ALWAYS "range_hood", mountMode="wall", elevationCm=150..162, widthCm=60..90, depthCm=40..50, heightCm=65..100!
+  * BUILT-IN OVEN / APPLIANCE TOWER / STOVE ("Ankastre Fırın / Ocak-Fırın"): ALWAYS "built_in_oven" (tall column heightCm=210..240 OR under-counter/standalone heightCm=85..90)!
+  * DISHWASHER ("Bulaşık Makinesi"): ALWAYS "dishwasher" (60×60×85 cm)!
+  * REFRIGERATOR / BUILT-IN TALL FRIDGE TOWER ("Buzdolabı / Ankastre Boy Dolap"): ALWAYS "fridge" (NEVER "wardrobe"!), mountMode="wall", heightCm=190..265!
+  * GLASS-FRONT VITRINE / PANTRY ("Cam Vitrin / Kiler Dolabı"): ALWAYS "kitchen_pantry"!
+  * COFFEE MAKERS, KETTLES, TOASTERS, MICROWAVES: ALWAYS "kitchen_appliance" (NEVER "decorative_vase"!), widthCm=20..35, heightCm=22..38, anchorToId="<kitchen_counter id>", relation="on_top_of"!
+  * BATHROOM ITEMS (USE EVERY EXACT FIXTURE!): "toilet_wc" (klozet), "bathroom_vanity" (lavabo dolabı), "sink_faucet" (tezgah üstü çanak lavabo & batarya), "shower_cabin" (cam duşakabin), "shower_set" (duş başlığı / yağmur duş seti & duvar bataryası, mountMode="wall", elevationCm=95), "bathtub" (küvet, 165×78×58 cm), "towel_warmer" (havlupan, mountMode="wall", elevationCm=85), "bathroom_mirror" (LED'li yuvarlak/kapsül banyo aynası, mountMode="wall", elevationCm=115), "bathroom_shelf" (banyo boy dolabı / havlu rafı), "laundry_basket" (çamaşır sepeti), "washer" (çamaşır makinesi)!
+  * UNIVERSAL ROOM FIXTURES:
+    - WALL CLOCK ("Duvar Saati"): ALWAYS "wall_clock", mountMode="wall", depthCm=5, elevationCm=145..175 (NEVER "wall_mirror"!)
+    - WALL SCONCE ("Duvar Apliği"): ALWAYS "wall_sconce", mountMode="wall", elevationCm=150..185!
+    - RADIATOR ("Radyatör / Kalorifer Peteği"): ALWAYS "radiator", mountMode="wall", elevationCm=12..18!
+    - L-SHAPED / CORNER SECTIONAL SOFA ("Köşe / L-Koltuk"): ALWAYS "l_sofa"!
+    - CHEST OF DRAWERS ("Şifonyer"): ALWAYS "dresser"!
+    - ENTRYWAY COAT RACK / HALL TREE ("Vestiyer / Portmanto"): ALWAYS "coat_rack"!
+    - DINING / ENTRY BENCH ("Yemek Bankı / Sedir"): ALWAYS "dining_bench"!
+    - SINGLE GLASS GLOBE / BAR PENDANTS ("Cam Küre Sarkıt"): use "chandelier", widthCm=26..36, depthCm=26..36, heightCm=90..130, nameTr including "Cam Küre Sarkıt"!
 - TABLETOP FLOWERS, VASES, BASKETS, WINDOWSILLS & ELEVATED DETAILS (UNIVERSAL FOR EVERY PHOTO!):
   * Small flowers, vases, candle trays, bowls sitting ON TOP of a TV baza, coffee table, console, or dining table: use parametricKind="decorative_vase" (compact widthCm 18..38, heightCm 18..42), anchorToId="<parent id>", relation="on_top_of"!
   * Small table lamps sitting on a TV baza or nightstand: parametricKind="table_lamp", anchorToId="<parent id>", relation="on_top_of"!
@@ -724,7 +740,8 @@ YOUR JOB — Audit Image 2 strictly against Image 1 and make SURGICAL, NON-DESTR
 - Check if a stale window/curtain is blocking wall art or shouldn't exist -> set roomFixes.removeWindows = true.
 - Check if Image 1 is a 2-story loft/mezzanine but Image 2 missed the 2nd floor -> set roomFixes.enableMezzanine = true.
 - Check EVERY placed object in the JSON list:
-  * Is any object on the WRONG wall, floating off the floor when it should sit on the floor (e.g. full-length mirror -> elevationCm: 0), OR mistakenly dropped to the floor (elevationCm: 0) when Image 1 clearly shows it elevated on a windowsill (elevationCm: 80..105), shelf, mantel, or tabletop? Add an "update" entry in objectFixes with its EXACT existing "id" and true elevationCm!
+  * Is any object on the WRONG 3D wall plane (e.g. a foreshortened clock, shelf, counter, or mirror clearly sitting on the receding LEFT/"west" wall in Image 1 mistakenly placed on the back/"north" wall in Image 2!)? Move it to the true wall ("west" or "east") with accurate relativeZ!
+  * Is any object floating off the floor when it should sit on the floor (e.g. full-length mirror -> elevationCm: 0), OR mistakenly dropped to the floor (elevationCm: 0) when Image 1 clearly shows it elevated on a windowsill (elevationCm: 80..105), shelf, mantel, or tabletop? Add an "update" entry in objectFixes with its EXACT existing "id" and true elevationCm!
   * Does the window's sill height (floor-level vs raised 85-100cm sill) or window frame color (white vs black) mismatch Image 1? Fix roomFixes.windowSillHeightCm and roomFixes.windowFrameColorHex!
   * Is any object a hallucination (e.g. mirror reflection artifact or nonexistent piece)? Add { "id": "...", "action": "remove", "reasonTr": "..." }!
 - ${cleanFocus ? 'ONLY add missingObjects if a piece EXPLICITLY requested by the user prompt is missing; otherwise keep missingObjects as [].' : 'Check if up to 3 MAJOR clearly visible hero items from Image 1 (like an armchair, coffee table, rug, lamp, plant, nightstand, bookcase, framed art) are completely missing from Image 2 -> add them to missingObjects!'}

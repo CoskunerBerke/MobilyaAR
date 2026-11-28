@@ -288,16 +288,34 @@ const DEFAULT_COLORS_BY_ARCHETYPE: Partial<Record<ParametricFurnitureKind, { c1:
   ottoman: { c1: '#ddd5c7', c2: '#4a453e' },
   stairs: { c1: '#c3a27a', c2: '#242426' },
   ac_unit: { c1: '#f4f3ef', c2: '#2b2b2b' },
-  kitchen_counter: { c1: '#8e8983', c2: '#f4f2ee' },
+  kitchen_counter: { c1: '#f2f0ec', c2: '#c9aa84' },
   kitchen_upper_cabinet: { c1: '#8e8983', c2: '#5c5853' },
   kitchen_island: { c1: '#95908a', c2: '#807b75' },
+  kitchen_pantry: { c1: '#2a2928', c2: '#dcd6cc' },
+  range_hood: { c1: '#202226', c2: '#cfd4dc' },
+  built_in_oven: { c1: '#8d8882', c2: '#cfd4dc' },
+  dishwasher: { c1: '#d0d4da', c2: '#24262b' },
   bar_stool: { c1: '#f2f0eb', c2: '#d5d9df' },
   kitchen_appliance: { c1: '#eceae4', c2: '#1f2023' },
   fridge: { c1: '#8d8882', c2: '#5a5753' },
   toilet_wc: { c1: '#f7f6f2', c2: '#cfd4da' },
   bathroom_vanity: { c1: '#6e6a64', c2: '#cfd4da' },
+  sink_faucet: { c1: '#f7f6f2', c2: '#242528' },
   shower_cabin: { c1: '#232426', c2: '#cfd4da' },
+  shower_set: { c1: '#242528', c2: '#cfd4da' },
+  bathtub: { c1: '#f7f6f2', c2: '#242528' },
+  towel_warmer: { c1: '#27292c', c2: '#ebe5da' },
+  bathroom_mirror: { c1: '#242528', c2: '#ffefc8' },
+  bathroom_shelf: { c1: '#b6906a', c2: '#f2eee7' },
+  laundry_basket: { c1: '#c6b194', c2: '#f2efe9' },
   washer: { c1: '#f2f1ed', c2: '#2b2d31' },
+  l_sofa: { c1: '#cbc3b6', c2: '#2c2926' },
+  dresser: { c1: '#d9d2c7', c2: '#2a2927' },
+  coat_rack: { c1: '#b48c62', c2: '#edeae3' },
+  dining_bench: { c1: '#c9b8a3', c2: '#4e3b2c' },
+  wall_sconce: { c1: '#c6a260', c2: '#fff5e0' },
+  wall_clock: { c1: '#1e1f22', c2: '#f7f5f0' },
+  radiator: { c1: '#f3f3f1', c2: '#cfd4dc' },
 };
 
 interface WallSlot {
@@ -310,6 +328,10 @@ interface WallSlot {
 const WALL_BACKED_KINDS = new Set<ParametricFurnitureKind>([
   'wall_art',
   'wall_mirror',
+  'bathroom_mirror',
+  'wall_clock',
+  'wall_sconce',
+  'radiator',
   'wall_tv',
   'wall_shelf',
   'fireplace_marble',
@@ -317,6 +339,8 @@ const WALL_BACKED_KINDS = new Set<ParametricFurnitureKind>([
   'tv_wall_unit',
   'tv_baza',
   'wardrobe',
+  'dresser',
+  'coat_rack',
   'bookshelf',
   'sideboard',
   'console_table',
@@ -324,10 +348,17 @@ const WALL_BACKED_KINDS = new Set<ParametricFurnitureKind>([
   'ac_unit',
   'kitchen_counter',
   'kitchen_upper_cabinet',
+  'kitchen_pantry',
+  'range_hood',
+  'built_in_oven',
+  'dishwasher',
   'fridge',
   'toilet_wc',
   'bathroom_vanity',
   'shower_cabin',
+  'shower_set',
+  'towel_warmer',
+  'bathroom_shelf',
   'washer',
 ]);
 
@@ -335,8 +366,10 @@ const WALL_BACKED_KINDS = new Set<ParametricFurnitureKind>([
 const WALL_ANCHORABLE_FLOOR_KINDS = new Set<ParametricFurnitureKind>([
   'bed_frame',
   'sofa',
+  'l_sofa',
   'desk',
   'nightstand',
+  'bathtub',
 ]);
 
 export const PinterestAIPanel: React.FC<Props> = ({
@@ -766,6 +799,7 @@ export const PinterestAIPanel: React.FC<Props> = ({
       (isTabletopBurner ||
         archetype === 'decorative_vase' ||
         archetype === 'kitchen_appliance' ||
+        archetype === 'sink_faucet' ||
         (archetype === 'table_lamp' && !isWallSconce) ||
         item.relation === 'on_top_of' ||
         (archetype === 'potted_plant' &&
@@ -778,6 +812,8 @@ export const PinterestAIPanel: React.FC<Props> = ({
     let rawD = Number(item.depthCm) || (isTabletopDecor ? 24 : 60);
     const SIDE_WALL_SWAP_KINDS = new Set<ParametricFurnitureKind>([
       'wardrobe',
+      'dresser',
+      'coat_rack',
       'bookshelf',
       'sideboard',
       'console_table',
@@ -785,17 +821,28 @@ export const PinterestAIPanel: React.FC<Props> = ({
       'tv_wall_unit',
       'linear_fireplace',
       'sofa',
+      'l_sofa',
       'desk',
       'vanity_table',
       'wall_tv',
       'wall_art',
       'wall_mirror',
+      'bathroom_mirror',
+      'wall_clock',
+      'radiator',
       'wall_shelf',
       'kitchen_counter',
       'kitchen_upper_cabinet',
+      'kitchen_pantry',
+      'range_hood',
+      'built_in_oven',
+      'dishwasher',
       'fridge',
       'bathroom_vanity',
       'shower_cabin',
+      'towel_warmer',
+      'bathroom_shelf',
+      'bathtub',
       'washer',
     ]);
     if (
@@ -890,10 +937,79 @@ export const PinterestAIPanel: React.FC<Props> = ({
       wM = Math.max(0.36, Math.min(0.48, wM));
       dM = Math.max(0.52, Math.min(0.7, dM));
       hM = Math.max(0.75, Math.min(1.18, hM));
-    } else if (archetype === 'washer') {
+    } else if (archetype === 'washer' || archetype === 'dishwasher') {
       wM = Math.max(0.56, Math.min(0.68, wM));
       dM = Math.max(0.52, Math.min(0.68, dM));
       hM = Math.max(0.8, Math.min(0.9, hM));
+    } else if (archetype === 'wall_clock') {
+      const diam = Math.max(0.3, Math.min(0.8, Math.max(wM, hM)));
+      wM = diam;
+      hM = diam;
+      dM = 0.05;
+    } else if (archetype === 'wall_sconce') {
+      wM = Math.max(0.14, Math.min(0.32, wM));
+      dM = Math.max(0.14, Math.min(0.28, dM));
+      hM = Math.max(0.2, Math.min(0.48, hM));
+    } else if (archetype === 'radiator') {
+      wM = Math.max(0.6, Math.min(1.8, wM));
+      dM = Math.max(0.08, Math.min(0.14, dM));
+      hM = Math.max(0.45, Math.min(0.8, hM));
+    } else if (archetype === 'range_hood') {
+      wM = Math.max(0.58, Math.min(1.15, wM));
+      dM = Math.max(0.35, Math.min(0.55, dM));
+      hM = Math.max(0.55, Math.min(1.25, hM));
+    } else if (archetype === 'built_in_oven') {
+      wM = Math.max(0.58, Math.min(0.95, wM));
+      dM = Math.max(0.55, Math.min(0.68, dM));
+      hM = Math.max(0.84, Math.min(headroomM - 0.05, hM));
+    } else if (archetype === 'kitchen_pantry') {
+      wM = Math.max(0.6, Math.min(1.8, wM));
+      dM = Math.max(0.35, Math.min(0.58, dM));
+      hM = Math.max(1.5, Math.min(headroomM - 0.06, hM));
+    } else if (archetype === 'shower_set') {
+      wM = Math.max(0.28, Math.min(0.48, wM));
+      dM = Math.max(0.32, Math.min(0.46, dM));
+      hM = Math.max(1.0, Math.min(1.45, hM));
+    } else if (archetype === 'bathtub') {
+      wM = Math.max(1.4, Math.min(1.95, wM));
+      dM = Math.max(0.68, Math.min(0.95, dM));
+      hM = Math.max(0.5, Math.min(0.68, hM));
+    } else if (archetype === 'towel_warmer') {
+      wM = Math.max(0.45, Math.min(0.75, wM));
+      dM = Math.max(0.08, Math.min(0.14, dM));
+      hM = Math.max(0.8, Math.min(1.5, hM));
+    } else if (archetype === 'bathroom_mirror') {
+      wM = Math.max(0.55, Math.min(1.4, wM));
+      dM = 0.04;
+      hM = Math.max(0.55, Math.min(1.15, hM));
+    } else if (archetype === 'bathroom_shelf') {
+      wM = Math.max(0.32, Math.min(0.8, wM));
+      dM = Math.max(0.24, Math.min(0.44, dM));
+      hM = Math.max(1.2, Math.min(2.1, hM));
+    } else if (archetype === 'laundry_basket') {
+      wM = Math.max(0.34, Math.min(0.52, wM));
+      dM = Math.max(0.34, Math.min(0.52, dM));
+      hM = Math.max(0.48, Math.min(0.72, hM));
+    } else if (archetype === 'sink_faucet') {
+      wM = Math.max(0.38, Math.min(0.6, wM));
+      dM = Math.max(0.38, Math.min(0.55, dM));
+      hM = Math.max(0.28, Math.min(0.42, hM));
+    } else if (archetype === 'l_sofa') {
+      wM = Math.max(2.1, Math.min(roomW * 0.78, wM));
+      dM = Math.max(1.45, Math.min(roomD * 0.65, dM));
+      hM = Math.max(0.72, Math.min(0.98, hM));
+    } else if (archetype === 'dresser') {
+      wM = Math.max(0.75, Math.min(1.75, wM));
+      dM = Math.max(0.4, Math.min(0.56, dM));
+      hM = Math.max(0.75, Math.min(1.3, hM));
+    } else if (archetype === 'coat_rack') {
+      wM = Math.max(0.8, Math.min(2.0, wM));
+      dM = Math.max(0.36, Math.min(0.5, dM));
+      hM = Math.max(1.85, Math.min(headroomM - 0.1, hM));
+    } else if (archetype === 'dining_bench') {
+      wM = Math.max(1.0, Math.min(2.2, wM));
+      dM = Math.max(0.36, Math.min(0.54, dM));
+      hM = Math.max(0.42, Math.min(0.52, hM));
     } else if (archetype === 'stairs' && activeMezBounds) {
       // Snap stairs height flush to the 2nd floor mezzanine deck!
       hM = activeMezBounds.topY;
@@ -913,6 +1029,13 @@ export const PinterestAIPanel: React.FC<Props> = ({
     const isHighWall =
       isWallSconce ||
       archetype === 'kitchen_upper_cabinet' ||
+      archetype === 'wall_clock' ||
+      archetype === 'wall_sconce' ||
+      archetype === 'bathroom_mirror' ||
+      archetype === 'range_hood' ||
+      archetype === 'shower_set' ||
+      archetype === 'towel_warmer' ||
+      archetype === 'radiator' ||
       (!isFloorMirror &&
         (archetype === 'wall_art' ||
           archetype === 'wall_mirror' ||
@@ -1003,8 +1126,20 @@ export const PinterestAIPanel: React.FC<Props> = ({
         const relElev =
           archetype === 'ac_unit'
             ? Math.max(1.75, headroomM - hM - 0.15)
-            : archetype === 'kitchen_upper_cabinet'
-            ? Math.max(1.42, Math.min(headroomM - hM - 0.03, (item.elevationCm || 148) / 100))
+            : archetype === 'kitchen_upper_cabinet' || archetype === 'range_hood'
+            ? Math.max(1.44, Math.min(headroomM - hM - 0.03, (item.elevationCm || 150) / 100))
+            : archetype === 'wall_clock'
+            ? Math.max(1.2, Math.min(headroomM - hM - 0.12, (item.elevationCm || 160) / 100))
+            : archetype === 'wall_sconce'
+            ? Math.max(1.25, Math.min(headroomM - hM - 0.15, (item.elevationCm || 160) / 100))
+            : archetype === 'shower_set'
+            ? Math.max(0.85, Math.min(headroomM - hM - 0.1, (item.elevationCm || 95) / 100))
+            : archetype === 'towel_warmer'
+            ? Math.max(0.6, Math.min(headroomM - hM - 0.15, (item.elevationCm || 85) / 100))
+            : archetype === 'bathroom_mirror'
+            ? Math.max(1.0, Math.min(headroomM - hM - 0.12, (item.elevationCm || 115) / 100))
+            : archetype === 'radiator'
+            ? Math.max(0.08, Math.min(0.35, (item.elevationCm || 14) / 100))
             : archetype === 'wall_shelf'
             ? Math.max(0.65, Math.min(headroomM - hM - 0.12, (item.elevationCm || 145) / 100))
             : Math.max(0.75, Math.min(headroomM - hM - 0.08, (item.elevationCm || 115) / 100));

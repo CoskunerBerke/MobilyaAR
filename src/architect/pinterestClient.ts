@@ -115,6 +115,7 @@ const VALID_PARAMETRIC_SET = new Set<ParametricFurnitureKind>([
   'bed_frame',
   'nightstand',
   'sofa',
+  'l_sofa',
   'armchair',
   'coffee_table_round',
   'coffee_table_rect',
@@ -122,23 +123,40 @@ const VALID_PARAMETRIC_SET = new Set<ParametricFurnitureKind>([
   'office_chair',
   'vanity_table',
   'sideboard',
+  'dresser',
+  'coat_rack',
+  'dining_bench',
   'ottoman',
   'potted_plant',
   'table_lamp',
+  'wall_sconce',
+  'wall_clock',
+  'radiator',
   'stairs',
   'ac_unit',
   'wall_mirror',
+  'bathroom_mirror',
   'floor_lamp',
   'console_table',
   'kitchen_counter',
   'kitchen_upper_cabinet',
   'kitchen_island',
+  'kitchen_pantry',
+  'range_hood',
+  'built_in_oven',
+  'dishwasher',
   'bar_stool',
   'kitchen_appliance',
   'fridge',
   'toilet_wc',
   'bathroom_vanity',
+  'sink_faucet',
   'shower_cabin',
+  'shower_set',
+  'bathtub',
+  'towel_warmer',
+  'bathroom_shelf',
+  'laundry_basket',
   'washer',
   'wall_art',
 ]);
@@ -162,22 +180,48 @@ function normTr(s: string): string {
 export function resolvePinterestArchetype(item: PinterestDetectedObject): ParametricFurnitureKind {
   const t = normTr(`${item.nameTr} ${item.category} ${item.visualDescriptionEn}`);
   // Universal high-precision semantic guards that override common Vision misclassifications!
+  if (/duvar.*saat|\bsaat\b|wall.*clock|\bclock\b/.test(t) && !/masa.*saat|alarm/.test(t)) return 'wall_clock';
+  if (/davlumbaz|aspirator|range.*hood|extractor.*hood|cooker.*hood/.test(t)) return 'range_hood';
+  if (/ankastre.*firin|\bfirin\b|mikrodalga.*kule|built.*in.*oven|wall.*oven|\boven\b|cooking.*range/.test(t)) {
+    return 'built_in_oven';
+  }
+  if (/bulasik.*makin|dishwasher/.test(t)) return 'dishwasher';
+  if (/cam.*vitrin|mutfak.*vitrin|kiler.*dolab|kitchen.*pantry|display.*cabinet|\bvitrin\b/.test(t)) {
+    return 'kitchen_pantry';
+  }
   if (/ust.*dolap|mutfak.*ust|upper.*cabinet|wall.*cabinet/.test(t)) return 'kitchen_upper_cabinet';
   if (/buzdolab|ankastre.*boy|fridge|refrigerator|freezer/.test(t)) return 'fridge';
   if (/bar.*tabure|bar.*sandalye|ada.*tabure|yuksek.*tabure|bar.*stool|counter.*stool/.test(t)) return 'bar_stool';
   if (/mutfak.*ada|kahvalti.*bar|bar.*tezgah|yarimada|kitchen.*island|breakfast.*bar|peninsula/.test(t)) {
     return 'kitchen_island';
   }
-  if (/mutfak.*tezgah|alt.*dolap|mutfak.*alt|evye|ocak.*tezgah|kitchen.*counter|base.*cabinet/.test(t)) {
+  if (/mutfak.*tezgah|alt.*dolap|mutfak.*alt|evye.*tezgah|ocak.*tezgah|kitchen.*counter|base.*cabinet/.test(t)) {
     return 'kitchen_counter';
   }
   if (/kahve.*makin|espresso|kettle|su.*isit|tost.*makin|mikrodalga|blender|airfryer|coffee.*maker|appliance/.test(t)) {
     return 'kitchen_appliance';
   }
+  if (/dus.*basl|yagmur.*dus|dus.*set|dus.*batarya|shower.*head|shower.*set|rain.*shower|shower.*mixer/.test(t)) {
+    return 'shower_set';
+  }
+  if (/kuvet|bathtub|soaking.*tub|\btub\b/.test(t)) return 'bathtub';
+  if (/havlupan|towel.*warmer|heated.*towel|towel.*rail/.test(t)) return 'towel_warmer';
+  if (/camasir.*sepet|laundry.*basket|laundry.*hamper|\bhamper\b/.test(t)) return 'laundry_basket';
+  if (/canak.*lavabo|tezgah.*ustu.*lavabo|vessel.*sink|countertop.*basin/.test(t)) return 'sink_faucet';
+  if (/banyo.*ayna|led.*ayna|bathroom.*mirror|backlit.*mirror/.test(t)) return 'bathroom_mirror';
+  if (/banyo.*boy.*dolab|havlu.*dolab|banyo.*nis|banyo.*raf|linen.*tower|bathroom.*shelf|bathroom.*cabinet/.test(t)) {
+    return 'bathroom_shelf';
+  }
   if (/klozet|tuvalet|toilet|\bwc\b/.test(t)) return 'toilet_wc';
-  if (/dusakabin|dus.*kabin|shower/.test(t)) return 'shower_cabin';
+  if (/dusakabin|dus.*kabin|shower.*cabin|shower.*enclosure|walk.*in.*shower/.test(t)) return 'shower_cabin';
   if (/camasir.*makin|kurutma.*makin|washer|washing.*machine/.test(t)) return 'washer';
-  if (/banyo.*dolab|lavabo.*dolab|bathroom.*vanity/.test(t)) return 'bathroom_vanity';
+  if (/banyo.*dolab|lavabo.*dolab|bathroom.*vanity|\blavabo\b/.test(t)) return 'bathroom_vanity';
+  if (/kose.*koltuk|l.*koltuk|l-koltuk|kose.*kanepe|sectional|chaise.*sofa|corner.*sofa/.test(t)) return 'l_sofa';
+  if (/sifonyer|cekmeceli.*dolap|chest.*of.*drawers|\bdresser\b/.test(t)) return 'dresser';
+  if (/portmanto|vestiyer|askilik|coat.*rack|hall.*tree|entryway.*bench/.test(t)) return 'coat_rack';
+  if (/yemek.*bank|sedir|dining.*bench|\bbench\b/.test(t)) return 'dining_bench';
+  if (/duvar.*apli|\baplik\b|wall.*sconce|\bsconce\b/.test(t)) return 'wall_sconce';
+  if (/radyator|kalorifer|petek|radiator/.test(t)) return 'radiator';
   if (
     /sepet|basket|hasir|rattan|wicker/.test(t) &&
     !/koltuk|sandalye|chair|sofa|sehpa|table|avize|lamba|lamp|puf|tabure|stool|pouf|bitki|agac|cicek|plant|tree/.test(t)

@@ -76,21 +76,43 @@ export const DEFAULT_COLORS_BY_ARCHETYPE: Partial<Record<ParametricFurnitureKind
   ottoman: { c1: '#ddd5c7', c2: '#4a453e' },
   stairs: { c1: '#c3a27a', c2: '#242426' },
   ac_unit: { c1: '#f4f3ef', c2: '#2b2b2b' },
-  kitchen_counter: { c1: '#8e8983', c2: '#f4f2ee' },
+  kitchen_counter: { c1: '#f2f0ec', c2: '#c9aa84' },
   kitchen_upper_cabinet: { c1: '#8e8983', c2: '#5c5853' },
   kitchen_island: { c1: '#95908a', c2: '#807b75' },
+  kitchen_pantry: { c1: '#2a2928', c2: '#dcd6cc' },
+  range_hood: { c1: '#202226', c2: '#cfd4dc' },
+  built_in_oven: { c1: '#8d8882', c2: '#cfd4dc' },
+  dishwasher: { c1: '#d0d4da', c2: '#24262b' },
   bar_stool: { c1: '#f2f0eb', c2: '#d5d9df' },
   kitchen_appliance: { c1: '#eceae4', c2: '#1f2023' },
   fridge: { c1: '#8d8882', c2: '#5a5753' },
   toilet_wc: { c1: '#f7f6f2', c2: '#cfd4da' },
   bathroom_vanity: { c1: '#6e6a64', c2: '#cfd4da' },
+  sink_faucet: { c1: '#f7f6f2', c2: '#242528' },
   shower_cabin: { c1: '#232426', c2: '#cfd4da' },
+  shower_set: { c1: '#242528', c2: '#cfd4da' },
+  bathtub: { c1: '#f7f6f2', c2: '#242528' },
+  towel_warmer: { c1: '#27292c', c2: '#ebe5da' },
+  bathroom_mirror: { c1: '#242528', c2: '#ffefc8' },
+  bathroom_shelf: { c1: '#b6906a', c2: '#f2eee7' },
+  laundry_basket: { c1: '#c6b194', c2: '#f2efe9' },
   washer: { c1: '#f2f1ed', c2: '#2b2d31' },
+  l_sofa: { c1: '#cbc3b6', c2: '#2c2926' },
+  dresser: { c1: '#d9d2c7', c2: '#2a2927' },
+  coat_rack: { c1: '#b48c62', c2: '#edeae3' },
+  dining_bench: { c1: '#c9b8a3', c2: '#4e3b2c' },
+  wall_sconce: { c1: '#c6a260', c2: '#fff5e0' },
+  wall_clock: { c1: '#1e1f22', c2: '#f7f5f0' },
+  radiator: { c1: '#f3f3f1', c2: '#cfd4dc' },
 };
 
 export const WALL_BACKED_KINDS = new Set<ParametricFurnitureKind>([
   'wall_art',
   'wall_mirror',
+  'bathroom_mirror',
+  'wall_clock',
+  'wall_sconce',
+  'radiator',
   'wall_tv',
   'wall_shelf',
   'fireplace_marble',
@@ -98,6 +120,8 @@ export const WALL_BACKED_KINDS = new Set<ParametricFurnitureKind>([
   'tv_wall_unit',
   'tv_baza',
   'wardrobe',
+  'dresser',
+  'coat_rack',
   'bookshelf',
   'sideboard',
   'console_table',
@@ -105,18 +129,27 @@ export const WALL_BACKED_KINDS = new Set<ParametricFurnitureKind>([
   'ac_unit',
   'kitchen_counter',
   'kitchen_upper_cabinet',
+  'kitchen_pantry',
+  'range_hood',
+  'built_in_oven',
+  'dishwasher',
   'fridge',
   'toilet_wc',
   'bathroom_vanity',
   'shower_cabin',
+  'shower_set',
+  'towel_warmer',
+  'bathroom_shelf',
   'washer',
 ]);
 
 export const WALL_ANCHORABLE_FLOOR_KINDS = new Set<ParametricFurnitureKind>([
   'bed_frame',
   'sofa',
+  'l_sofa',
   'desk',
   'nightstand',
+  'bathtub',
 ]);
 
 const LAMP_SURFACE_KINDS = new Set<ParametricFurnitureKind>([
@@ -126,6 +159,7 @@ const LAMP_SURFACE_KINDS = new Set<ParametricFurnitureKind>([
   'desk',
   'vanity_table',
   'sideboard',
+  'dresser',
   'console_table',
   'coffee_table_round',
   'coffee_table_rect',
@@ -430,12 +464,29 @@ export function applyArchitecturalRelationships(
     'kitchen_counter',
     'kitchen_upper_cabinet',
     'kitchen_island',
+    'kitchen_pantry',
+    'range_hood',
+    'built_in_oven',
+    'dishwasher',
     'bar_stool',
     'fridge',
     'toilet_wc',
     'bathroom_vanity',
     'shower_cabin',
+    'shower_set',
+    'bathtub',
+    'towel_warmer',
+    'bathroom_mirror',
+    'bathroom_shelf',
+    'laundry_basket',
     'washer',
+    'l_sofa',
+    'dresser',
+    'coat_rack',
+    'dining_bench',
+    'wall_clock',
+    'wall_sconce',
+    'radiator',
   ]);
   const isWindowsillCandidate = (obj: ArchPlacedObject, src?: PinterestDetectedObject): boolean => {
     if (obj.parametricKind && NON_TABLETOP_KINDS.has(obj.parametricKind)) return false;
@@ -481,6 +532,7 @@ export function applyArchitecturalRelationships(
       obj.parametricKind === 'table_lamp' ||
       obj.parametricKind === 'decorative_vase' ||
       obj.parametricKind === 'kitchen_appliance' ||
+      obj.parametricKind === 'sink_faucet' ||
       src?.relation === 'on_top_of';
     if (!isTabletopItem) continue;
 
@@ -817,13 +869,24 @@ export function applyArchitecturalRelationships(
             c.parametricKind === 'console_table' ||
             c.parametricKind === 'sideboard')
       );
-    } else if (obj.parametricKind === 'kitchen_upper_cabinet' && obj.attachedWall) {
+    } else if (
+      (obj.parametricKind === 'kitchen_upper_cabinet' || obj.parametricKind === 'range_hood') &&
+      obj.attachedWall
+    ) {
       parent = result.find(
         (c) =>
           c.id !== obj.id &&
           sameFloor(c, obj) &&
           c.attachedWall === obj.attachedWall &&
           c.parametricKind === 'kitchen_counter'
+      );
+    } else if (obj.parametricKind === 'bathroom_mirror' && obj.attachedWall) {
+      parent = result.find(
+        (c) =>
+          c.id !== obj.id &&
+          sameFloor(c, obj) &&
+          c.attachedWall === obj.attachedWall &&
+          c.parametricKind === 'bathroom_vanity'
       );
     }
     if (!parent || !sameFloor(parent, obj)) continue;
@@ -836,9 +899,9 @@ export function applyArchitecturalRelationships(
         Math.abs(myAlong - parentCenter) <= maxDrift ? myAlong : parentCenter;
       if (isHoriz) obj.x = clampedAlong;
       else obj.z = clampedAlong;
-      const isKitchenUpper = obj.parametricKind === 'kitchen_upper_cabinet';
+      const isKitchenUpper = obj.parametricKind === 'kitchen_upper_cabinet' || obj.parametricKind === 'range_hood';
       const isFlushUpperCabinet = obj.parametricKind === 'bookshelf';
-      const minClearY = parent.y + parent.heightM + (isKitchenUpper ? 0.54 : isFlushUpperCabinet ? 0.0 : 0.18);
+      const minClearY = parent.y + parent.heightM + (isKitchenUpper ? 0.56 : isFlushUpperCabinet ? 0.0 : 0.18);
       const maxY = effectiveCeilingM - obj.heightM - (isKitchenUpper ? 0.02 : 0.08);
       obj.y = isKitchenUpper
         ? Number(Math.max(minClearY, Math.min(maxY, Math.max(obj.y, minClearY))).toFixed(3))
@@ -971,6 +1034,13 @@ export function applyVisualCritiqueFixes(
       o.parametricKind === 'wall_art' ||
       o.parametricKind === 'wall_tv' ||
       o.parametricKind === 'wall_shelf' ||
+      o.parametricKind === 'wall_clock' ||
+      o.parametricKind === 'wall_sconce' ||
+      o.parametricKind === 'bathroom_mirror' ||
+      o.parametricKind === 'range_hood' ||
+      o.parametricKind === 'shower_set' ||
+      o.parametricKind === 'towel_warmer' ||
+      o.parametricKind === 'radiator' ||
       o.parametricKind === 'kitchen_upper_cabinet' ||
       o.parametricKind === 'ac_unit' ||
       o.parametricKind === 'chandelier' ||

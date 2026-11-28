@@ -23,16 +23,28 @@ export interface Placement3DResult {
 const MAJOR_FLOOR_KINDS = new Set<string>([
   'bed_frame',
   'sofa',
+  'l_sofa',
   'armchair',
   'wardrobe',
+  'dresser',
+  'coat_rack',
   'dining_table',
   'dining_chair',
+  'dining_bench',
+  'bar_stool',
   'office_chair',
   'kitchen_counter',
+  'kitchen_island',
+  'kitchen_pantry',
+  'built_in_oven',
+  'dishwasher',
   'fridge',
   'washer',
   'shower_cabin',
+  'bathtub',
   'toilet_wc',
+  'bathroom_shelf',
+  'laundry_basket',
   'fireplace_marble',
   'linear_fireplace',
   'tv_wall_unit',
@@ -58,13 +70,23 @@ const NON_SUPPORT_KINDS = new Set<string>([
   'chandelier',
   'wall_art',
   'wall_mirror',
+  'bathroom_mirror',
+  'wall_clock',
+  'wall_sconce',
   'wall_tv',
+  'range_hood',
+  'shower_set',
+  'towel_warmer',
+  'radiator',
   'ac_unit',
   'floor_lamp',
   'potted_plant',
   'decorative_vase',
+  'kitchen_appliance',
+  'sink_faucet',
   'table_lamp',
   'shower_cabin',
+  'bathtub',
   'stairs',
 ]);
 
@@ -139,10 +161,12 @@ export function isSupportSurfaceHost(host: ArchPlacedObject): boolean {
 
 /** True if `obj` is a tabletop / soft-furnishing / shelf / small accessory that can sit on beds, tables, nightstands, or inside shelves */
 export function isPlaceableTopItem(obj: ArchPlacedObject): boolean {
-  if (obj.mountMode === 'rug' || obj.mountMode === 'ceiling') return false;
+  if (obj.mountMode === 'rug' || obj.mountMode === 'ceiling' || obj.mountMode === 'wall') return false;
   if (
     obj.parametricKind === 'table_lamp' ||
     obj.parametricKind === 'decorative_vase' ||
+    obj.parametricKind === 'kitchen_appliance' ||
+    obj.parametricKind === 'sink_faucet' ||
     obj.parametricKind === 'potted_plant'
   ) {
     return true;
@@ -377,7 +401,12 @@ export function findSupportUnderObject(
   mountedMap?: Map<string, { root: THREE.Group }>,
   requireStackable = true
 ): SupportSurfaceHit | null {
-  if (obj.mountMode === 'rug' || obj.mountMode === 'ceiling' || obj.parametricKind === 'rug_custom') {
+  if (
+    obj.mountMode === 'rug' ||
+    obj.mountMode === 'ceiling' ||
+    obj.mountMode === 'wall' ||
+    obj.parametricKind === 'rug_custom'
+  ) {
     return null;
   }
   const candOBB = objToOBB2D(obj, x, z);

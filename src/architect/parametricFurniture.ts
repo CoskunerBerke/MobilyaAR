@@ -1393,28 +1393,30 @@ export function buildParametricObject3D(
       addBox(W * 0.42, H * 0.52, 0.014, -W * 0.12, H * 0.48, D * 0.5 + 0.005, accentBlock, false);
     }
   } else if (obj.parametricKind === 'kitchen_counter') {
-    // Realistic Architectural Lower Kitchen Cabinet & Countertop Assembly (handles cabinet=primary, counter=accent OR vice-versa!)
-    const pCol = new THREE.Color(primaryHex || '#8b8782');
-    const aCol = new THREE.Color(accentHex || '#f3f2ee');
-    const pLum = 0.299 * pCol.r + 0.587 * pCol.g + 0.114 * pCol.b;
-    const aLum = 0.299 * aCol.r + 0.587 * aCol.g + 0.114 * aCol.b;
-    // If Vision passed darker cabinet color as primaryHex and bright white countertop as accentHex, honor that cleanly!
-    const topHex = obj.countertopSurface ? primaryHex : aLum > pLum + 0.12 ? accentHex : primaryHex;
-    const cabHex = obj.countertopSurface ? accentHex : aLum > pLum + 0.12 ? primaryHex : accentHex;
-    const surfKind = obj.countertopSurface || 'marble';
+    // Realistic Architectural Lower Kitchen Cabinet & Countertop Assembly:
+    // Contract: primaryHex = cabinet doors (e.g. white or matte taupe), accentHex = countertop surface (e.g. light oak wood or white quartz)
+    // When manual countertop catalog override is set (obj.countertopSurface), primaryHex = countertop & accentHex = cabinet!
+    const topHex = obj.countertopSurface ? primaryHex : accentHex || '#f3f2ee';
+    const cabHex = obj.countertopSurface ? accentHex : primaryHex || '#f2f0ec';
+    const topCol = new THREE.Color(topHex || '#f3f2ee');
+    const isWarmWoodTop =
+      !obj.countertopSurface &&
+      ((topCol.r > topCol.b * 1.14 && topCol.g > topCol.b * 1.04 && topCol.r > 0.35 && topCol.r < 0.9) ||
+        /ahşap|ahsap|meşe|mese|ceviz|wood|oak|butcher/i.test(obj.name));
+    const surfKind = obj.countertopSurface || (isWarmWoodTop ? 'plank_oak' : 'marble');
     const topTex = createFloorTexture(surfKind, topHex || '#f2f0ec', W * 1.1, D * 1.4);
     const topMat = new THREE.MeshStandardMaterial({
       map: topTex,
-      roughness: surfKind === 'marble' ? 0.22 : surfKind === 'travertine' ? 0.42 : 0.52,
-      metalness: 0.04,
+      roughness: surfKind === 'marble' ? 0.22 : surfKind === 'travertine' ? 0.42 : 0.56,
+      metalness: surfKind === 'marble' ? 0.04 : 0.02,
     });
     const cabMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(cabHex || '#88847e'),
-      roughness: 0.46,
-      metalness: 0.05,
+      color: new THREE.Color(cabHex || '#f2f0ec'),
+      roughness: 0.44,
+      metalness: 0.04,
     });
     const seamMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(cabHex || '#88847e').multiplyScalar(0.62),
+      color: new THREE.Color(cabHex || '#f2f0ec').multiplyScalar(0.68),
       roughness: 0.68,
     });
     const steelMat = new THREE.MeshStandardMaterial({
@@ -1460,8 +1462,10 @@ export function buildParametricObject3D(
     addBox(W - 0.02, 0.022, 0.02, 0, H - topT - 0.011, D * 0.5 - 0.014, seamMat, false);
     // Crisp countertop slab
     addBox(W + 0.016, topT, D + 0.024, 0, H - topT * 0.5, 0.008, topMat);
-    // Architectural rear backsplash panel (48cm tall subtle quartz/tile splashback)
-    addBox(W + 0.01, 0.46, 0.018, 0, H + 0.23, -D * 0.5 + 0.009, topMat, false);
+    // Architectural rear backsplash panel (only for stone/marble counters; skip on warm butcher-block wood under windows!)
+    if (!isWarmWoodTop) {
+      addBox(W + 0.01, 0.46, 0.018, 0, H + 0.23, -D * 0.5 + 0.009, topMat, false);
+    }
     // Integrated undermount sink + arched chrome gooseneck mixer faucet
     if (W >= 1.0) {
       const sinkX = W * 0.22;
@@ -2132,6 +2136,691 @@ export function buildParametricObject3D(
         grp.add(wire);
       }
     }
+  } else if (obj.parametricKind === 'wall_clock') {
+    // Realistic Architectural Round Wall Clock (bezel + dial + 12 hour markers + hour/minute/second hands!)
+    const r = Math.min(0.45, Math.max(0.14, Math.min(W, H) * 0.48));
+    const depth = Math.min(0.065, Math.max(0.032, D));
+    const rimMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(primaryHex || '#1e1f22'), roughness: 0.32, metalness: 0.55 });
+    const dialMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(accentHex && accentHex !== '#1e1f22' ? accentHex : '#f7f5f0'),
+      roughness: 0.72,
+    });
+    const handMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(primaryHex || '#1b1c1e'), roughness: 0.28, metalness: 0.6 });
+    const brassCapMat = new THREE.MeshStandardMaterial({ color: 0xc6a35e, roughness: 0.24, metalness: 0.85 });
+    const rimGeo = new THREE.CylinderGeometry(r, r, depth, 40);
+    rimGeo.rotateX(Math.PI / 2);
+    const dialGeo = new THREE.CylinderGeometry(r * 0.89, r * 0.89, depth * 0.42, 36);
+    dialGeo.rotateX(Math.PI / 2);
+    const bezelGeo = new THREE.TorusGeometry(r * 0.94, r * 0.06, 12, 40);
+    const capGeo = new THREE.CylinderGeometry(r * 0.055, r * 0.055, 0.018, 16);
+    capGeo.rotateX(Math.PI / 2);
+    disposables.push(() => {
+      rimMat.dispose();
+      dialMat.dispose();
+      handMat.dispose();
+      brassCapMat.dispose();
+      rimGeo.dispose();
+      dialGeo.dispose();
+      bezelGeo.dispose();
+      capGeo.dispose();
+    });
+    const cy = H * 0.5;
+    const rim = new THREE.Mesh(rimGeo, rimMat);
+    rim.position.set(0, cy, 0);
+    rim.castShadow = true;
+    grp.add(rim);
+    const dial = new THREE.Mesh(dialGeo, dialMat);
+    dial.position.set(0, cy, depth * 0.34);
+    grp.add(dial);
+    const bezel = new THREE.Mesh(bezelGeo, rimMat);
+    bezel.position.set(0, cy, depth * 0.48);
+    grp.add(bezel);
+    const faceZ = depth * 0.57;
+    // 12 hour index ticks around clock face
+    for (let h = 0; h < 12; h++) {
+      const ang = (h / 12) * Math.PI * 2;
+      const isQuarter = h % 3 === 0;
+      const tickLen = isQuarter ? r * 0.16 : r * 0.095;
+      const tickW = isQuarter ? r * 0.042 : r * 0.022;
+      const tickGeo = new THREE.BoxGeometry(tickW, tickLen, 0.004);
+      disposables.push(() => tickGeo.dispose());
+      const tick = new THREE.Mesh(tickGeo, handMat);
+      const tr = r * 0.75;
+      tick.position.set(Math.sin(ang) * tr, cy + Math.cos(ang) * tr, faceZ);
+      tick.rotation.z = -ang;
+      grp.add(tick);
+    }
+    // Hour hand (~10:10 aesthetic)
+    const hrLen = r * 0.46;
+    const hrGeo = new THREE.BoxGeometry(r * 0.048, hrLen, 0.006);
+    hrGeo.translate(0, hrLen * 0.38, 0);
+    const minLen = r * 0.68;
+    const minGeo = new THREE.BoxGeometry(r * 0.034, minLen, 0.006);
+    minGeo.translate(0, minLen * 0.42, 0);
+    disposables.push(() => {
+      hrGeo.dispose();
+      minGeo.dispose();
+    });
+    const hrHand = new THREE.Mesh(hrGeo, handMat);
+    hrHand.position.set(0, cy, faceZ + 0.005);
+    hrHand.rotation.z = 0.92; // ~10 o'clock
+    grp.add(hrHand);
+    const minHand = new THREE.Mesh(minGeo, handMat);
+    minHand.position.set(0, cy, faceZ + 0.01);
+    minHand.rotation.z = -0.96; // ~2 o'clock
+    grp.add(minHand);
+    const cap = new THREE.Mesh(capGeo, brassCapMat);
+    cap.position.set(0, cy, faceZ + 0.012);
+    grp.add(cap);
+  } else if (obj.parametricKind === 'wall_sconce') {
+    // Architectural Wall Sconce Fixture (backplate + brass/black stem + warm frosted opal glass globe!)
+    const metalMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(primaryHex || '#c6a260'), roughness: 0.24, metalness: 0.85 });
+    const glowMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(accentHex || '#fff5e0'),
+      emissive: new THREE.Color(0xffdfa6),
+      emissiveIntensity: 0.72,
+      roughness: 0.35,
+    });
+    const plateR = Math.min(0.075, Math.max(0.042, W * 0.28));
+    const globeR = Math.min(0.11, Math.max(0.055, W * 0.36));
+    const plateGeo = new THREE.CylinderGeometry(plateR, plateR, 0.022, 24);
+    plateGeo.rotateX(Math.PI / 2);
+    const stemGeo = new THREE.CylinderGeometry(0.01, 0.01, Math.max(0.12, H * 0.62), 14);
+    const globeGeo = new THREE.SphereGeometry(globeR, 24, 18);
+    disposables.push(() => {
+      metalMat.dispose();
+      glowMat.dispose();
+      plateGeo.dispose();
+      stemGeo.dispose();
+      globeGeo.dispose();
+    });
+    const plate = new THREE.Mesh(plateGeo, metalMat);
+    plate.position.set(0, H * 0.42, -D * 0.5 + 0.012);
+    grp.add(plate);
+    addBox(0.018, 0.018, Math.max(0.06, D * 0.48), 0, H * 0.42, -D * 0.5 + D * 0.28, metalMat, false);
+    const stem = new THREE.Mesh(stemGeo, metalMat);
+    stem.position.set(0, H * 0.42, 0.01);
+    grp.add(stem);
+    const globe = new THREE.Mesh(globeGeo, glowMat);
+    globe.position.set(0, H * 0.76, 0.02);
+    grp.add(globe);
+  } else if (obj.parametricKind === 'radiator') {
+    // European Ribbed / Flat-Panel Wall Radiator with top convector grille & thermostatic valve
+    const bodyMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(primaryHex || '#f3f3f1'), roughness: 0.28, metalness: 0.22 });
+    const grooveMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(primaryHex || '#f3f3f1').multiplyScalar(0.82), roughness: 0.45 });
+    const chromeMat = new THREE.MeshStandardMaterial({ color: 0xd0d5dc, roughness: 0.2, metalness: 0.88 });
+    disposables.push(() => {
+      bodyMat.dispose();
+      grooveMat.dispose();
+      chromeMat.dispose();
+    });
+    const radD = Math.min(0.14, Math.max(0.07, D));
+    addBox(W - 0.04, H - 0.02, radD * 0.7, 0, H * 0.5, -radD * 0.08, bodyMat);
+    addBox(W - 0.03, 0.018, radD * 0.85, 0, H - 0.01, 0, grooveMat, false);
+    const ribs = Math.max(8, Math.min(28, Math.round(W / 0.055)));
+    const rw = (W - 0.05) / ribs;
+    for (let i = 0; i < ribs; i++) {
+      const rx = -(W - 0.05) * 0.5 + rw * (i + 0.5);
+      addBox(rw * 0.72, H - 0.04, radD * 0.28, rx, H * 0.5, radD * 0.32, bodyMat, false);
+    }
+    // Thermostatic valve on right end
+    addBox(0.055, 0.036, 0.036, W * 0.5 + 0.012, H - 0.08, 0, chromeMat, false);
+  } else if (obj.parametricKind === 'l_sofa') {
+    // Plush Architectural L-Shaped Corner / Sectional Sofa (main 3-seater + deep chaise longue return!)
+    const fabMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(primaryHex || '#cbc3b6'), roughness: 0.9, metalness: 0.02 });
+    const legMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(accentHex || '#2c2926'), roughness: 0.45, metalness: 0.35 });
+    const pillowMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(primaryHex || '#cbc3b6').lerp(new THREE.Color(accentHex || '#8d6e52'), 0.45),
+      roughness: 0.92,
+    });
+    disposables.push(() => {
+      fabMat.dispose();
+      legMat.dispose();
+      pillowMat.dispose();
+    });
+    const isLeftChaise = /sol|left/i.test(obj.name);
+    const legH = 0.08;
+    const baseH = 0.22;
+    const seatH = 0.16;
+    const backD = 0.24;
+    const armW = 0.18;
+    const mainD = Math.min(1.02, Math.max(0.84, D * 0.48));
+    const chaiseW = Math.min(1.12, Math.max(0.82, W * 0.36));
+    const chaiseX = isLeftChaise ? -W * 0.5 + chaiseW * 0.5 : W * 0.5 - chaiseW * 0.5;
+    const mainZ = -D * 0.5 + mainD * 0.5;
+    // Main sofa base + backrest along -Z
+    addBox(W, baseH, mainD, 0, legH + baseH * 0.5, mainZ, fabMat);
+    addBox(W, H - legH - baseH, backD, 0, legH + baseH + (H - legH - baseH) * 0.5, -D * 0.5 + backD * 0.5, fabMat);
+    // Chaise longue forward return base + seat cushion
+    const chaiseRemD = Math.max(0.5, D - mainD);
+    addBox(chaiseW, baseH, chaiseRemD, chaiseX, legH + baseH * 0.5, -D * 0.5 + mainD + chaiseRemD * 0.5, fabMat);
+    addBox(chaiseW - 0.04, seatH, D - backD - 0.04, chaiseX, legH + baseH + seatH * 0.5, backD * 0.5, fabMat);
+    // Outer armrests
+    const mainArmX = isLeftChaise ? W * 0.5 - armW * 0.5 : -W * 0.5 + armW * 0.5;
+    const armH = Math.min(H * 0.72, 0.56);
+    addBox(armW, armH - legH, mainD, mainArmX, legH + (armH - legH) * 0.5, mainZ, fabMat);
+    const chaiseArmX = isLeftChaise ? -W * 0.5 + armW * 0.5 : W * 0.5 - armW * 0.5;
+    addBox(armW, armH - legH, mainD * 0.95, chaiseArmX, legH + (armH - legH) * 0.5, mainZ, fabMat);
+    // Segmented seat & back cushions along main section
+    const mainSpanW = Math.max(0.6, W - chaiseW - armW);
+    const mainSpanStart = isLeftChaise ? -W * 0.5 + chaiseW : -W * 0.5 + armW;
+    const segs = Math.max(2, Math.min(4, Math.round(mainSpanW / 0.72)));
+    const sw = mainSpanW / segs;
+    for (let i = 0; i < segs; i++) {
+      const cx = mainSpanStart + sw * (i + 0.5);
+      addBox(sw - 0.03, seatH, mainD - backD - 0.02, cx, legH + baseH + seatH * 0.5, -D * 0.5 + backD + (mainD - backD) * 0.5, fabMat);
+      addBox(sw - 0.04, H - legH - baseH - seatH + 0.06, 0.16, cx, legH + baseH + seatH + 0.18, -D * 0.5 + backD + 0.09, fabMat);
+    }
+    // Corner accent throw pillows
+    addBox(0.36, 0.34, 0.12, chaiseX, legH + baseH + seatH + 0.16, -D * 0.5 + backD + 0.14, pillowMat, false);
+    addBox(0.34, 0.32, 0.12, mainArmX + (isLeftChaise ? -0.24 : 0.24), legH + baseH + seatH + 0.15, mainZ, pillowMat, false);
+    // Corner legs
+    const legCoords: Array<[number, number]> = [
+      [-W * 0.5 + 0.08, -D * 0.5 + 0.08],
+      [W * 0.5 - 0.08, -D * 0.5 + 0.08],
+      [mainArmX, -D * 0.5 + mainD - 0.08],
+      [chaiseX - chaiseW * 0.42, D * 0.5 - 0.08],
+      [chaiseX + chaiseW * 0.42, D * 0.5 - 0.08],
+    ];
+    for (const [lx, lz] of legCoords) addBox(0.045, legH, 0.045, lx, legH * 0.5, lz, legMat, false);
+  } else if (obj.parametricKind === 'dresser') {
+    // Bedroom Multi-Drawer Chest / Şifonyer (4-6 drawers + recessed pulls + slim legs)
+    const bodyMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(primaryHex || '#d9d2c7'), roughness: 0.46, metalness: 0.04 });
+    const seamMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(primaryHex || '#d9d2c7').multiplyScalar(0.66), roughness: 0.72 });
+    const pullMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(accentHex || '#2a2927'), roughness: 0.3, metalness: 0.72 });
+    disposables.push(() => {
+      bodyMat.dispose();
+      seamMat.dispose();
+      pullMat.dispose();
+    });
+    const legH = H >= 0.75 ? 0.12 : 0.08;
+    const cabH = H - legH;
+    addBox(W, cabH, D - 0.02, 0, legH + cabH * 0.5, -0.01, bodyMat);
+    addBox(W + 0.016, 0.026, D + 0.016, 0, H - 0.013, 0, bodyMat);
+    const rows = Math.max(3, Math.min(5, Math.round(cabH / 0.2)));
+    const cols = W >= 1.15 ? 2 : 1;
+    const rowH = (cabH - 0.04) / rows;
+    const colW = (W - 0.03) / cols;
+    for (let r = 0; r < rows; r++) {
+      const ry = legH + 0.015 + rowH * (r + 0.5);
+      for (let c = 0; c < cols; c++) {
+        const cx = -(W - 0.03) * 0.5 + colW * (c + 0.5);
+        addBox(colW - 0.01, rowH - 0.01, 0.022, cx, ry, D * 0.5 - 0.011, bodyMat);
+        addBox(Math.min(0.18, colW * 0.32), 0.014, 0.02, cx, ry + rowH * 0.16, D * 0.5 + 0.008, pullMat, false);
+      }
+      if (r > 0) addBox(W - 0.02, 0.006, 0.014, 0, legH + 0.015 + rowH * r, D * 0.5 - 0.012, seamMat, false);
+    }
+    const lx = W * 0.5 - 0.06;
+    const lz = D * 0.5 - 0.06;
+    for (const sx of [-lx, lx]) for (const sz of [-lz, lz]) addBox(0.034, legH, 0.034, sx, legH * 0.5, sz, pullMat, false);
+  } else if (obj.parametricKind === 'coat_rack') {
+    // Entryway Vestiyer / Portmanto (acoustic wood slats + coat hooks + hat shelf + bench + shoe cabinet)
+    const woodMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(primaryHex || '#b48c62'), roughness: 0.54 });
+    const cabMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(accentHex || '#edeae3'), roughness: 0.45 });
+    const hookMat = new THREE.MeshStandardMaterial({ color: 0x222326, roughness: 0.32, metalness: 0.78 });
+    const cushMat = new THREE.MeshStandardMaterial({ color: 0xdfd8cd, roughness: 0.9 });
+    disposables.push(() => {
+      woodMat.dispose();
+      cabMat.dispose();
+      hookMat.dispose();
+      cushMat.dispose();
+    });
+    const benchH = 0.44;
+    // Lower shoe bench cabinet + seat cushion
+    addBox(W, benchH, D, 0, benchH * 0.5, 0, cabMat);
+    addBox(W - 0.04, 0.05, D - 0.04, 0, benchH + 0.025, 0, cushMat);
+    // Rear vertical slatted coat panel rising to full height
+    addBox(W, H - benchH, 0.025, 0, benchH + (H - benchH) * 0.5, -D * 0.5 + 0.014, hookMat, false);
+    const slats = Math.max(6, Math.min(20, Math.round(W / 0.075)));
+    const sw = (W - 0.04) / slats;
+    for (let i = 0; i < slats; i++) {
+      const sx = -(W - 0.04) * 0.5 + sw * (i + 0.5);
+      addBox(sw * 0.58, H - benchH - 0.04, 0.026, sx, benchH + (H - benchH) * 0.5, -D * 0.5 + 0.035, woodMat, false);
+    }
+    // Upper hat shelf & row of black coat hooks
+    addBox(W, 0.032, Math.min(0.3, D * 0.72), 0, H - 0.28, -D * 0.5 + Math.min(0.3, D * 0.72) * 0.5, cabMat);
+    const hooks = Math.max(3, Math.min(7, Math.round(W / 0.24)));
+    for (let i = 0; i < hooks; i++) {
+      const hx = -W * 0.4 + ((W * 0.8) * i) / Math.max(1, hooks - 1);
+      addBox(0.018, 0.055, 0.045, hx, Math.min(H - 0.48, 1.52), -D * 0.5 + 0.065, hookMat, false);
+    }
+  } else if (obj.parametricKind === 'range_hood') {
+    // Wall-Mounted Kitchen Extractor Hood / Davlumbaz (T-box stainless or angled matte black glass + chimney + LED spots!)
+    const isAngledGlass = /cam|e[ğg]ik|siyah|black|glass/i.test(obj.name);
+    const hoodMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(primaryHex || (isAngledGlass ? '#1e1f22' : '#c9cdd3')),
+      roughness: isAngledGlass ? 0.14 : 0.26,
+      metalness: isAngledGlass ? 0.48 : 0.82,
+    });
+    const flueMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(accentHex || primaryHex || '#2c2e32'),
+      roughness: 0.3,
+      metalness: 0.72,
+    });
+    const ledMat = new THREE.MeshBasicMaterial({ color: 0xfff3d4 });
+    disposables.push(() => {
+      hoodMat.dispose();
+      flueMat.dispose();
+      ledMat.dispose();
+    });
+    const flueW = Math.min(0.32, W * 0.4);
+    const flueD = Math.min(0.28, D * 0.58);
+    if (isAngledGlass) {
+      // Angled black glass hood face + rear chimney
+      addBox(flueW, H * 0.68, flueD, 0, H - H * 0.34, -D * 0.5 + flueD * 0.5, flueMat);
+      const faceGeo = new THREE.BoxGeometry(W, H * 0.48, 0.032);
+      disposables.push(() => faceGeo.dispose());
+      const face = new THREE.Mesh(faceGeo, hoodMat);
+      face.position.set(0, H * 0.28, 0.02);
+      face.rotation.x = -0.34;
+      face.castShadow = true;
+      grp.add(face);
+      addBox(W * 0.88, 0.022, D * 0.44, 0, 0.04, -D * 0.18, flueMat, false);
+    } else {
+      // Classic architectural T-box extractor canopy + tall vertical chimney
+      const canopyH = Math.min(0.14, Math.max(0.075, H * 0.16));
+      addBox(W, canopyH, D, 0, canopyH * 0.5, 0, hoodMat);
+      addBox(flueW, Math.max(0.25, H - canopyH), flueD, 0, canopyH + (H - canopyH) * 0.5, -D * 0.5 + flueD * 0.5 + 0.02, flueMat);
+    }
+    // Dual warm LED cooktop task spots underneath
+    addBox(0.08, 0.008, 0.05, -W * 0.28, 0.005, -D * 0.1, ledMat, false);
+    addBox(0.08, 0.008, 0.05, W * 0.28, 0.005, -D * 0.1, ledMat, false);
+  } else if (obj.parametricKind === 'built_in_oven') {
+    // Built-In Oven / Tall Appliance Column OR Freestanding Range Stove
+    const isTallColumn = H >= 1.5;
+    const cabMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(primaryHex || '#8d8882'), roughness: 0.42, metalness: 0.06 });
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0x15171b, roughness: 0.1, metalness: 0.62 });
+    const steelMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(accentHex || '#cfd4dc'), roughness: 0.22, metalness: 0.88 });
+    const glowMat = new THREE.MeshBasicMaterial({ color: 0xffd28a });
+    disposables.push(() => {
+      cabMat.dispose();
+      glassMat.dispose();
+      steelMat.dispose();
+      glowMat.dispose();
+    });
+    if (isTallColumn) {
+      addBox(W, H, D - 0.02, 0, H * 0.5, -0.01, cabMat);
+      // Lower cabinet drawer
+      addBox(W - 0.016, 0.72, 0.022, 0, 0.42, D * 0.5 - 0.01, cabMat);
+      // Eye-level dark glass built-in oven (60cm tall)
+      const ovenY = 1.12;
+      addBox(W - 0.02, 0.58, 0.028, 0, ovenY, D * 0.5 - 0.006, glassMat);
+      addBox(W * 0.72, 0.022, 0.036, 0, ovenY + 0.16, D * 0.5 + 0.018, steelMat, false);
+      addBox(W * 0.22, 0.028, 0.01, 0, ovenY + 0.24, D * 0.5 + 0.01, glowMat, false);
+      // Upper built-in microwave bay (38cm tall)
+      const mwY = 1.62;
+      addBox(W - 0.02, 0.36, 0.026, 0, mwY, D * 0.5 - 0.006, glassMat);
+      addBox(W * 0.68, 0.018, 0.03, 0, mwY + 0.1, D * 0.5 + 0.015, steelMat, false);
+      // Top cupboard door up to ceiling
+      const topH = Math.max(0.2, H - 1.84);
+      addBox(W - 0.016, topH, 0.022, 0, 1.84 + topH * 0.5, D * 0.5 - 0.01, cabMat);
+    } else {
+      // Standalone 60cm kitchen stove / oven with cooktop burners
+      addBox(W, H, D - 0.02, 0, H * 0.5, -0.01, steelMat);
+      addBox(W - 0.05, H * 0.64, 0.026, 0, H * 0.42, D * 0.5 - 0.006, glassMat);
+      addBox(W * 0.76, 0.022, 0.036, 0, H * 0.68, D * 0.5 + 0.018, steelMat, false);
+      addBox(W - 0.04, 0.11, 0.022, 0, H - 0.08, D * 0.5 - 0.004, glassMat, false);
+      addBox(W - 0.04, 0.014, D - 0.06, 0, H + 0.007, 0, glassMat, false);
+    }
+  } else if (obj.parametricKind === 'dishwasher') {
+    // 60x60x85cm Stainless / White Kitchen Dishwasher
+    const bodyMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(primaryHex || '#d0d4da'), roughness: 0.26, metalness: 0.68 });
+    const panelMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(accentHex || '#24262b'), roughness: 0.22, metalness: 0.52 });
+    const ledMat = new THREE.MeshBasicMaterial({ color: 0x7dd3fc });
+    disposables.push(() => {
+      bodyMat.dispose();
+      panelMat.dispose();
+      ledMat.dispose();
+    });
+    const plinthH = 0.09;
+    addBox(W - 0.03, plinthH, D - 0.08, 0, plinthH * 0.5, -0.02, panelMat, false);
+    addBox(W, H - plinthH, D - 0.02, 0, plinthH + (H - plinthH) * 0.5, -0.01, bodyMat);
+    // Upper dark control fascia + recessed pull handle + digital LED display
+    addBox(W - 0.012, 0.11, 0.024, 0, H - 0.06, D * 0.5 - 0.006, panelMat, false);
+    addBox(W * 0.36, 0.036, 0.018, 0, H - 0.06, D * 0.5 + 0.006, bodyMat, false);
+    addBox(0.08, 0.024, 0.008, W * 0.28, H - 0.06, D * 0.5 + 0.008, ledMat, false);
+  } else if (obj.parametricKind === 'kitchen_pantry') {
+    // Glass-Front Kitchen Vitrine / Display Pantry Cabinet with warm lit shelves & tableware
+    const frameMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(primaryHex || '#2a2928'), roughness: 0.38, metalness: 0.35 });
+    const backMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(accentHex || '#dcd6cc'), roughness: 0.68 });
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0xe2eff8,
+      transparent: true,
+      opacity: 0.24,
+      roughness: 0.08,
+      metalness: 0.22,
+      depthWrite: false,
+    });
+    const ledMat = new THREE.MeshBasicMaterial({ color: 0xffe8bf });
+    const dishMat = new THREE.MeshStandardMaterial({ color: 0xf4f2ed, roughness: 0.35 });
+    disposables.push(() => {
+      frameMat.dispose();
+      backMat.dispose();
+      glassMat.dispose();
+      ledMat.dispose();
+      dishMat.dispose();
+    });
+    const lowerH = Math.min(0.75, H * 0.34);
+    const upperH = H - lowerH;
+    addBox(W, lowerH, D, 0, lowerH * 0.5, 0, frameMat);
+    // Upper display carcass
+    addBox(W, upperH, 0.02, 0, lowerH + upperH * 0.5, -D * 0.5 + 0.01, backMat, false);
+    addBox(0.032, upperH, D, -W * 0.5 + 0.016, lowerH + upperH * 0.5, 0, frameMat);
+    addBox(0.032, upperH, D, W * 0.5 - 0.016, lowerH + upperH * 0.5, 0, frameMat);
+    addBox(W, 0.032, D, 0, H - 0.016, 0, frameMat);
+    // Lit interior shelves + stacked ceramic dishware
+    const tiers = Math.max(3, Math.min(5, Math.round(upperH / 0.34)));
+    for (let i = 1; i < tiers; i++) {
+      const sy = lowerH + (upperH * i) / tiers;
+      addBox(W - 0.06, 0.02, D - 0.05, 0, sy, -0.01, frameMat, false);
+      addBox(W - 0.08, 0.006, 0.012, 0, sy - 0.014, -D * 0.5 + 0.04, ledMat, false);
+      addBox(0.16, 0.07, 0.16, -W * 0.22, sy + 0.045, 0, dishMat, false);
+      addBox(0.11, 0.14, 0.11, W * 0.2, sy + 0.08, 0, dishMat, false);
+    }
+    // Framed clear glass double doors
+    addBox(W - 0.06, upperH - 0.04, 0.01, 0, lowerH + upperH * 0.5, D * 0.5 - 0.01, glassMat, false);
+    addBox(0.022, upperH - 0.04, 0.024, 0, lowerH + upperH * 0.5, D * 0.5 - 0.01, frameMat, false);
+  } else if (obj.parametricKind === 'dining_bench') {
+    // Modern Upholstered or Solid-Wood Dining / Entryway Bench
+    const seatMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(primaryHex || '#c9b8a3'), roughness: 0.78 });
+    const legMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(accentHex || '#4e3b2c'), roughness: 0.52 });
+    disposables.push(() => {
+      seatMat.dispose();
+      legMat.dispose();
+    });
+    const topT = Math.min(0.1, Math.max(0.055, H * 0.2));
+    const legH = Math.max(0.25, H - topT);
+    addBox(W, topT, D, 0, legH + topT * 0.5, 0, seatMat);
+    addBox(W - 0.16, 0.04, D - 0.14, 0, legH - 0.02, 0, legMat, false);
+    const lx = W * 0.5 - 0.1;
+    const lz = D * 0.5 - 0.07;
+    for (const sx of [-lx, lx]) for (const sz of [-lz, lz]) addBox(0.042, legH, 0.042, sx, legH * 0.5, sz, legMat);
+  } else if (obj.parametricKind === 'bathtub') {
+    // Sculptural Freestanding Oval / Rectangular Soaking Tub + Floor-Mounted Bath Filler Faucet!
+    const tubMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(primaryHex || '#f7f6f2'), roughness: 0.16, metalness: 0.05 });
+    const innerMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(primaryHex || '#f7f6f2').multiplyScalar(0.92), roughness: 0.22 });
+    const metalMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(accentHex || '#242528'), roughness: 0.22, metalness: 0.86 });
+    disposables.push(() => {
+      tubMat.dispose();
+      innerMat.dispose();
+      metalMat.dispose();
+    });
+    const isRect = /köşe|kose|dikdörtgen|dikdortgen|gömme|gomme|built|rect/i.test(obj.name);
+    const tubH = Math.min(0.66, Math.max(0.48, H));
+    if (isRect) {
+      addBox(W, tubH, D, 0, tubH * 0.5, 0, tubMat);
+      addBox(W - 0.14, 0.04, D - 0.14, 0, tubH - 0.015, 0, innerMat, false);
+    } else {
+      // Smooth elliptical freestanding soaking tub (extruded oval outer shell + rolled lip + recessed inner floor)
+      const outerGeo = new THREE.CylinderGeometry(0.5, 0.42, tubH, 40);
+      const rimGeo = new THREE.TorusGeometry(0.49, 0.032, 12, 40);
+      rimGeo.rotateX(Math.PI / 2);
+      const basinGeo = new THREE.CylinderGeometry(0.43, 0.38, 0.04, 32);
+      disposables.push(() => {
+        outerGeo.dispose();
+        rimGeo.dispose();
+        basinGeo.dispose();
+      });
+      const outer = new THREE.Mesh(outerGeo, tubMat);
+      outer.scale.set(W, 1, D);
+      outer.position.set(0, tubH * 0.5, 0);
+      outer.castShadow = true;
+      outer.receiveShadow = true;
+      grp.add(outer);
+      const rim = new THREE.Mesh(rimGeo, tubMat);
+      rim.scale.set(W, 1, D);
+      rim.position.set(0, tubH - 0.01, 0);
+      grp.add(rim);
+      const basin = new THREE.Mesh(basinGeo, innerMat);
+      basin.scale.set(W, 1, D);
+      basin.position.set(0, tubH - 0.03, 0);
+      grp.add(basin);
+    }
+    // Sleek floor-mounted tall gooseneck bath filler faucet beside tub
+    const fx = W * 0.34;
+    const fz = -D * 0.5 - 0.06;
+    const colGeo = new THREE.CylinderGeometry(0.018, 0.024, tubH + 0.34, 16);
+    const spoutGeo = new THREE.TorusGeometry(0.09, 0.013, 10, 20, Math.PI);
+    disposables.push(() => {
+      colGeo.dispose();
+      spoutGeo.dispose();
+    });
+    const fCol = new THREE.Mesh(colGeo, metalMat);
+    fCol.position.set(fx, (tubH + 0.34) * 0.5, fz);
+    fCol.castShadow = true;
+    grp.add(fCol);
+    const spout = new THREE.Mesh(spoutGeo, metalMat);
+    spout.position.set(fx, tubH + 0.34, fz + 0.09);
+    spout.rotation.y = Math.PI / 2;
+    grp.add(spout);
+  } else if (obj.parametricKind === 'shower_set') {
+    // Wall-Mounted Rainfall Shower Set / Duş Başlığı + Thermostatic Mixer + Overhead Rain Head + Handheld Wand!
+    const finishMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(primaryHex || '#242528'),
+      roughness: 0.22,
+      metalness: 0.88,
+    });
+    const nozzleMat = new THREE.MeshStandardMaterial({ color: 0x45484e, roughness: 0.6 });
+    disposables.push(() => {
+      finishMat.dispose();
+      nozzleMat.dispose();
+    });
+    const setH = Math.max(0.85, Math.min(1.55, H));
+    const backZ = -D * 0.5 + 0.035;
+    // Thermostatic mixer bar at bottom + twin wall rosettes
+    const mixGeo = new THREE.CylinderGeometry(0.022, 0.022, 0.28, 20);
+    mixGeo.rotateZ(Math.PI / 2);
+    const riserGeo = new THREE.CylinderGeometry(0.011, 0.011, setH - 0.08, 16);
+    const armLen = Math.min(0.38, Math.max(0.24, D * 0.78));
+    const armGeo = new THREE.CylinderGeometry(0.011, 0.011, armLen, 14);
+    armGeo.rotateX(Math.PI / 2);
+    const headR = Math.min(0.15, Math.max(0.1, W * 0.34));
+    const headGeo = new THREE.CylinderGeometry(headR, headR, 0.018, 28);
+    const faceGeo = new THREE.CylinderGeometry(headR * 0.9, headR * 0.9, 0.008, 24);
+    const wandGeo = new THREE.CylinderGeometry(0.012, 0.01, 0.22, 14);
+    const wandHeadGeo = new THREE.CylinderGeometry(0.045, 0.04, 0.016, 20);
+    wandHeadGeo.rotateX(Math.PI * 0.35);
+    disposables.push(() => {
+      mixGeo.dispose();
+      riserGeo.dispose();
+      armGeo.dispose();
+      headGeo.dispose();
+      faceGeo.dispose();
+      wandGeo.dispose();
+      wandHeadGeo.dispose();
+    });
+    const mixer = new THREE.Mesh(mixGeo, finishMat);
+    mixer.position.set(0, 0.1, backZ + 0.04);
+    mixer.castShadow = true;
+    grp.add(mixer);
+    const riser = new THREE.Mesh(riserGeo, finishMat);
+    riser.position.set(0, 0.1 + (setH - 0.08) * 0.5, backZ + 0.035);
+    riser.castShadow = true;
+    grp.add(riser);
+    // Overhead horizontal arm + wide rainfall showerhead
+    const arm = new THREE.Mesh(armGeo, finishMat);
+    arm.position.set(0, setH, backZ + 0.035 + armLen * 0.5);
+    arm.castShadow = true;
+    grp.add(arm);
+    const head = new THREE.Mesh(headGeo, finishMat);
+    head.position.set(0, setH - 0.025, backZ + 0.035 + armLen);
+    head.castShadow = true;
+    grp.add(head);
+    const face = new THREE.Mesh(faceGeo, nozzleMat);
+    face.position.set(0, setH - 0.035, backZ + 0.035 + armLen);
+    grp.add(face);
+    // Handheld shower wand clipped to slider bracket
+    const wand = new THREE.Mesh(wandGeo, finishMat);
+    wand.position.set(0.09, setH * 0.48, backZ + 0.075);
+    wand.rotation.x = 0.25;
+    grp.add(wand);
+    const wHead = new THREE.Mesh(wandHeadGeo, finishMat);
+    wHead.position.set(0.09, setH * 0.48 + 0.11, backZ + 0.1);
+    grp.add(wHead);
+  } else if (obj.parametricKind === 'towel_warmer') {
+    // Bathroom Ladder Towel Warmer / Havlupan + Draped Folded Towel!
+    const metalMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(primaryHex || '#27292c'), roughness: 0.22, metalness: 0.86 });
+    const towelMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(accentHex && accentHex !== '#27292c' ? accentHex : '#ebe5da'), roughness: 0.94 });
+    const railGeo = new THREE.CylinderGeometry(0.016, 0.016, H, 16);
+    const rungGeo = new THREE.CylinderGeometry(0.01, 0.01, W - 0.04, 14);
+    rungGeo.rotateZ(Math.PI / 2);
+    disposables.push(() => {
+      metalMat.dispose();
+      towelMat.dispose();
+      railGeo.dispose();
+      rungGeo.dispose();
+    });
+    for (const sx of [-W * 0.5 + 0.02, W * 0.5 - 0.02]) {
+      const rail = new THREE.Mesh(railGeo, metalMat);
+      rail.position.set(sx, H * 0.5, 0.01);
+      rail.castShadow = true;
+      grp.add(rail);
+    }
+    const rungs = Math.max(6, Math.min(16, Math.round(H / 0.095)));
+    for (let i = 0; i < rungs; i++) {
+      const ry = 0.07 + ((H - 0.14) * i) / Math.max(1, rungs - 1);
+      const rung = new THREE.Mesh(rungGeo, metalMat);
+      rung.position.set(0, ry, 0.01);
+      grp.add(rung);
+    }
+    // Neatly draped folded bath towel over middle-upper rung
+    addBox(W * 0.62, Math.min(0.32, H * 0.3), 0.048, -W * 0.06, H * 0.62, 0.022, towelMat);
+  } else if (obj.parametricKind === 'bathroom_mirror') {
+    // Backlit LED Halo Bathroom Mirror (round, pill/capsule, or rectangular with warm architectural halo!)
+    const isRect = /dikdörtgen|dikdortgen|kare|rect|square/i.test(obj.name);
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0xdce6f0, roughness: 0.06, metalness: 0.85 });
+    const frameMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(primaryHex || '#242528'), roughness: 0.3, metalness: 0.72 });
+    const haloMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(accentHex || '#ffefc8') });
+    disposables.push(() => {
+      glassMat.dispose();
+      frameMat.dispose();
+      haloMat.dispose();
+    });
+    if (isRect) {
+      addBox(W + 0.025, H + 0.025, 0.014, 0, H * 0.5, -0.008, haloMat, false);
+      addBox(W, H, 0.024, 0, H * 0.5, 0.006, frameMat);
+      addBox(W - 0.024, H - 0.024, 0.01, 0, H * 0.5, 0.018, glassMat, false);
+    } else {
+      const r = Math.min(W, H) * 0.5;
+      const haloGeo = new THREE.CylinderGeometry(r + 0.024, r + 0.024, 0.012, 40);
+      haloGeo.rotateX(Math.PI / 2);
+      const bodyGeo = new THREE.CylinderGeometry(r, r, 0.022, 40);
+      bodyGeo.rotateX(Math.PI / 2);
+      const faceGeo = new THREE.CylinderGeometry(r - 0.01, r - 0.01, 0.008, 40);
+      faceGeo.rotateX(Math.PI / 2);
+      disposables.push(() => {
+        haloGeo.dispose();
+        bodyGeo.dispose();
+        faceGeo.dispose();
+      });
+      const sx = W / (r * 2);
+      const sy = H / (r * 2);
+      const halo = new THREE.Mesh(haloGeo, haloMat);
+      halo.scale.set(sx, sy, 1);
+      halo.position.set(0, H * 0.5, -0.008);
+      grp.add(halo);
+      const body = new THREE.Mesh(bodyGeo, frameMat);
+      body.scale.set(sx, sy, 1);
+      body.position.set(0, H * 0.5, 0.006);
+      body.castShadow = true;
+      grp.add(body);
+      const face = new THREE.Mesh(faceGeo, glassMat);
+      face.scale.set(sx, sy, 1);
+      face.position.set(0, H * 0.5, 0.017);
+      grp.add(face);
+    }
+  } else if (obj.parametricKind === 'bathroom_shelf') {
+    // Slim Bathroom Linen Tower / Niche Storage Cabinet with rolled towels & amber bottles!
+    const cabMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(primaryHex || '#b6906a'), roughness: 0.48 });
+    const towelMat = new THREE.MeshStandardMaterial({ color: 0xf2eee7, roughness: 0.94 });
+    const bottleMat = new THREE.MeshStandardMaterial({ color: 0x7b4c26, roughness: 0.2, metalness: 0.15 });
+    const rollGeo = new THREE.CylinderGeometry(0.042, 0.042, Math.min(0.24, D * 0.72), 14);
+    rollGeo.rotateX(Math.PI / 2);
+    const botGeo = new THREE.CylinderGeometry(0.028, 0.03, 0.14, 14);
+    disposables.push(() => {
+      cabMat.dispose();
+      towelMat.dispose();
+      bottleMat.dispose();
+      rollGeo.dispose();
+      botGeo.dispose();
+    });
+    const lowerH = Math.min(0.68, H * 0.4);
+    addBox(W, lowerH, D, 0, lowerH * 0.5, 0, cabMat);
+    const upperH = Math.max(0.4, H - lowerH);
+    addBox(0.024, upperH, D, -W * 0.5 + 0.012, lowerH + upperH * 0.5, 0, cabMat);
+    addBox(0.024, upperH, D, W * 0.5 - 0.012, lowerH + upperH * 0.5, 0, cabMat);
+    addBox(W, upperH, 0.018, 0, lowerH + upperH * 0.5, -D * 0.5 + 0.009, cabMat, false);
+    addBox(W, 0.024, D, 0, H - 0.012, 0, cabMat);
+    const shelves = Math.max(2, Math.min(4, Math.round(upperH / 0.34)));
+    for (let i = 0; i < shelves; i++) {
+      const sy = lowerH + (upperH * i) / shelves;
+      if (i > 0) addBox(W - 0.048, 0.02, D - 0.02, 0, sy, 0, cabMat, false);
+      if (i % 2 === 0) {
+        for (let r = -1; r <= 1; r++) {
+          const roll = new THREE.Mesh(rollGeo, towelMat);
+          roll.position.set(r * 0.09, sy + 0.055, 0);
+          grp.add(roll);
+        }
+      } else {
+        const b1 = new THREE.Mesh(botGeo, bottleMat);
+        b1.position.set(-W * 0.18, sy + 0.08, 0);
+        grp.add(b1);
+        const b2 = new THREE.Mesh(botGeo, bottleMat);
+        b2.position.set(W * 0.14, sy + 0.08, 0);
+        grp.add(b2);
+      }
+    }
+  } else if (obj.parametricKind === 'laundry_basket') {
+    // Tall Woven / Linen Bathroom Laundry Hamper with lid & handles
+    const weaveMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(primaryHex || '#c6b194'), roughness: 0.92 });
+    const lidMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(accentHex || '#f2efe9'), roughness: 0.88 });
+    const r = Math.min(0.24, Math.max(0.15, Math.min(W, D) * 0.48));
+    const bodyGeo = new THREE.CylinderGeometry(r, r * 0.84, H - 0.04, 28);
+    const lidGeo = new THREE.CylinderGeometry(r * 1.02, r * 1.02, 0.036, 28);
+    disposables.push(() => {
+      weaveMat.dispose();
+      lidMat.dispose();
+      bodyGeo.dispose();
+      lidGeo.dispose();
+    });
+    const body = new THREE.Mesh(bodyGeo, weaveMat);
+    body.position.y = (H - 0.04) * 0.5;
+    body.castShadow = true;
+    body.receiveShadow = true;
+    grp.add(body);
+    const lid = new THREE.Mesh(lidGeo, lidMat);
+    lid.position.y = H - 0.018;
+    lid.castShadow = true;
+    grp.add(lid);
+  } else if (obj.parametricKind === 'sink_faucet') {
+    // Sculptural Countertop Ceramic Vessel Basin + Tall Single-Lever Faucet
+    const cerMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(primaryHex || '#f7f6f2'), roughness: 0.14, metalness: 0.05 });
+    const metalMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(accentHex || '#242528'), roughness: 0.22, metalness: 0.86 });
+    const bowlR = Math.min(0.24, Math.max(0.16, Math.min(W, D) * 0.44));
+    const bowlH = Math.min(0.18, Math.max(0.11, H * 0.45));
+    const bowlGeo = new THREE.CylinderGeometry(bowlR, bowlR * 0.72, bowlH, 32);
+    const lipGeo = new THREE.TorusGeometry(bowlR * 0.94, 0.014, 10, 32);
+    lipGeo.rotateX(Math.PI / 2);
+    const stemGeo = new THREE.CylinderGeometry(0.018, 0.02, Math.max(0.24, H * 0.85), 16);
+    disposables.push(() => {
+      cerMat.dispose();
+      metalMat.dispose();
+      bowlGeo.dispose();
+      lipGeo.dispose();
+      stemGeo.dispose();
+    });
+    const bowl = new THREE.Mesh(bowlGeo, cerMat);
+    bowl.position.set(0, bowlH * 0.5, 0.03);
+    bowl.castShadow = true;
+    grp.add(bowl);
+    const lip = new THREE.Mesh(lipGeo, cerMat);
+    lip.position.set(0, bowlH, 0.03);
+    grp.add(lip);
+    const stemH = Math.max(0.24, H * 0.85);
+    const stem = new THREE.Mesh(stemGeo, metalMat);
+    stem.position.set(0, stemH * 0.5, -bowlR - 0.025);
+    grp.add(stem);
+    addBox(0.02, 0.02, 0.13, 0, stemH - 0.02, -bowlR + 0.03, metalMat, false);
   }
 
   return {

@@ -237,6 +237,127 @@ export function parseQuickAddQuery(raw: string, catalog: Product[], ceilingM = 2
   }
 
   // 3.5) Laminat Tezgah / Mutfak / Banyo & WC Modülleri
+  if (norm.includes('duvar saat') || /\bsaat\b/.test(norm)) {
+    const diam = dims.w || 44;
+    return {
+      kind: 'parametric',
+      parametricKind: 'wall_clock',
+      name: 'Yuvarlak Duvar Saati',
+      category: 'Dekor',
+      widthCm: diam,
+      depthCm: 5,
+      heightCm: diam,
+      yCm: 160,
+      mountMode: 'wall',
+      colorHex: color || '#1e1f22',
+      accentHex: '#f7f5f0',
+    };
+  }
+  if (norm.includes('davlumbaz') || norm.includes('aspirator')) {
+    return {
+      kind: 'parametric',
+      parametricKind: 'range_hood',
+      name: 'Siyah Cam Davlumbaz',
+      category: 'Mutfak',
+      widthCm: dims.w || 80,
+      depthCm: dims.d || 42,
+      heightCm: dims.h || 80,
+      yCm: 154,
+      mountMode: 'wall',
+      colorHex: color || '#1e1f22',
+      accentHex: '#2b2d31',
+    };
+  }
+  if (norm.includes('firin') || norm.includes('ankastre')) {
+    return {
+      kind: 'parametric',
+      parametricKind: 'built_in_oven',
+      name: 'Ankastre Fırın Kulesi',
+      category: 'Mutfak',
+      widthCm: dims.w || 60,
+      depthCm: dims.d || 60,
+      heightCm: dims.h || 225,
+      yCm: 0,
+      mountMode: 'wall',
+      colorHex: color || '#8d8882',
+      accentHex: '#cfd4dc',
+    };
+  }
+  if (norm.includes('bulasik')) {
+    return {
+      kind: 'parametric',
+      parametricKind: 'dishwasher',
+      name: 'Bulaşık Makinesi',
+      category: 'Mutfak',
+      widthCm: dims.w || 60,
+      depthCm: dims.d || 60,
+      heightCm: dims.h || 85,
+      yCm: 0,
+      mountMode: 'wall',
+      colorHex: color || '#d0d4da',
+      accentHex: '#24262b',
+    };
+  }
+  if (norm.includes('bar tabure') || norm.includes('bar sandalye')) {
+    return {
+      kind: 'parametric',
+      parametricKind: 'bar_stool',
+      name: 'Krom Bar Taburesi',
+      category: 'Mutfak',
+      widthCm: dims.w || 40,
+      depthCm: dims.d || 40,
+      heightCm: dims.h || 76,
+      yCm: 0,
+      mountMode: 'floor',
+      colorHex: color || '#f2f0eb',
+      accentHex: '#d5d9df',
+    };
+  }
+  if (norm.includes('kahvalti bar') || norm.includes('mutfak ada') || norm.includes('yarimada')) {
+    return {
+      kind: 'parametric',
+      parametricKind: 'kitchen_island',
+      name: 'Kahvaltı Barı / Mutfak Adası',
+      category: 'Mutfak',
+      widthCm: dims.w || 160,
+      depthCm: dims.d || 70,
+      heightCm: dims.h || 92,
+      yCm: 0,
+      mountMode: 'floor',
+      colorHex: color || '#95908a',
+      accentHex: '#807b75',
+    };
+  }
+  if (norm.includes('vitrin') || norm.includes('kiler')) {
+    return {
+      kind: 'parametric',
+      parametricKind: 'kitchen_pantry',
+      name: 'Cam Kapaklı Vitrin / Kiler',
+      category: 'Mutfak',
+      widthCm: dims.w || 100,
+      depthCm: dims.d || 44,
+      heightCm: dims.h || 220,
+      yCm: 0,
+      mountMode: 'wall',
+      colorHex: color || '#2a2928',
+      accentHex: '#dcd6cc',
+    };
+  }
+  if (norm.includes('kahve makin') || norm.includes('kettle') || norm.includes('espresso')) {
+    return {
+      kind: 'parametric',
+      parametricKind: 'kitchen_appliance',
+      name: norm.includes('kettle') ? 'Elektrikli Kettle' : 'Espresso Kahve Makinesi',
+      category: 'Mutfak',
+      widthCm: dims.w || 26,
+      depthCm: dims.d || 28,
+      heightCm: dims.h || 32,
+      yCm: 90,
+      mountMode: 'floor',
+      colorHex: color || '#eceae4',
+      accentHex: '#1f2023',
+    };
+  }
   if (norm.includes('ust dolap') || norm.includes('mutfak dolap')) {
     return {
       kind: 'parametric',
@@ -245,26 +366,26 @@ export function parseQuickAddQuery(raw: string, catalog: Product[], ceilingM = 2
       category: 'Tezgah & Mutfak',
       widthCm: dims.w || 220,
       depthCm: dims.d && dims.d <= 55 ? dims.d : 36,
-      heightCm: dims.h && dims.h >= 40 ? dims.h : 72,
+      heightCm: dims.h && dims.h >= 40 ? dims.h : 95,
       yCm: 148,
       mountMode: 'wall',
-      colorHex: color || '#f3f1eb',
-      accentHex: '#262628',
+      colorHex: color || '#8e8983',
+      accentHex: '#5c5853',
     };
   }
   if (norm.includes('tezgah') || norm.includes('mutfak') || norm.includes('ada')) {
     return {
       kind: 'parametric',
       parametricKind: 'kitchen_counter',
-      name: 'Technotop Laminat Tezgah',
+      name: 'Mutfak Alt Tezgahı',
       category: 'Tezgah & Mutfak',
       widthCm: dims.w || 220,
       depthCm: dims.d && dims.d <= 120 ? dims.d : 65,
       heightCm: dims.h && dims.h >= 65 && dims.h <= 120 ? dims.h : 90,
       yCm: 0,
       mountMode: 'wall',
-      colorHex: color || '#efede7',
-      accentHex: '#3f4247',
+      colorHex: color || '#f2f0ec',
+      accentHex: '#c9aa84',
     };
   }
   if (norm.includes('buzdolab')) {
@@ -275,11 +396,116 @@ export function parseQuickAddQuery(raw: string, catalog: Product[], ceilingM = 2
       category: 'Mutfak',
       widthCm: dims.w || 75,
       depthCm: dims.d || 70,
-      heightCm: dims.h || 192,
+      heightCm: dims.h || 235,
       yCm: 0,
       mountMode: 'wall',
-      colorHex: color || '#c6c9ce',
+      colorHex: color || '#8d8882',
       accentHex: '#2b2d31',
+    };
+  }
+  if (norm.includes('dus basl') || norm.includes('yagmur dus') || norm.includes('dus set') || norm.includes('dus batarya')) {
+    return {
+      kind: 'parametric',
+      parametricKind: 'shower_set',
+      name: 'Yağmur Duş Başlığı Seti',
+      category: 'Banyo & WC',
+      widthCm: dims.w || 34,
+      depthCm: dims.d || 38,
+      heightCm: dims.h || 125,
+      yCm: 95,
+      mountMode: 'wall',
+      colorHex: color || '#242528',
+      accentHex: '#cfd4da',
+    };
+  }
+  if (norm.includes('kuvet')) {
+    return {
+      kind: 'parametric',
+      parametricKind: 'bathtub',
+      name: 'Ayaklı Oval Küvet',
+      category: 'Banyo & WC',
+      widthCm: dims.w || 170,
+      depthCm: dims.d || 80,
+      heightCm: dims.h || 58,
+      yCm: 0,
+      mountMode: 'floor',
+      colorHex: color || '#f7f6f2',
+      accentHex: '#242528',
+    };
+  }
+  if (norm.includes('havlupan')) {
+    return {
+      kind: 'parametric',
+      parametricKind: 'towel_warmer',
+      name: 'Havlupan Radyatör',
+      category: 'Banyo & WC',
+      widthCm: dims.w || 55,
+      depthCm: dims.d || 10,
+      heightCm: dims.h || 115,
+      yCm: 85,
+      mountMode: 'wall',
+      colorHex: color || '#27292c',
+      accentHex: '#ebe5da',
+    };
+  }
+  if (norm.includes('canak lavabo')) {
+    return {
+      kind: 'parametric',
+      parametricKind: 'sink_faucet',
+      name: 'Çanak Lavabo & Batarya',
+      category: 'Banyo & WC',
+      widthCm: dims.w || 46,
+      depthCm: dims.d || 46,
+      heightCm: dims.h || 34,
+      yCm: 85,
+      mountMode: 'floor',
+      colorHex: color || '#f7f6f2',
+      accentHex: '#242528',
+    };
+  }
+  if (norm.includes('banyo ayna') || norm.includes('led ayna')) {
+    return {
+      kind: 'parametric',
+      parametricKind: 'bathroom_mirror',
+      name: 'LED Banyo Aynası',
+      category: 'Banyo & WC',
+      widthCm: dims.w || 85,
+      depthCm: 4,
+      heightCm: dims.h || 85,
+      yCm: 115,
+      mountMode: 'wall',
+      colorHex: color || '#242528',
+      accentHex: '#ffefc8',
+    };
+  }
+  if (norm.includes('havlu dolab') || norm.includes('banyo kule') || norm.includes('banyo raf')) {
+    return {
+      kind: 'parametric',
+      parametricKind: 'bathroom_shelf',
+      name: 'Banyo Havlu Kulesi',
+      category: 'Banyo & WC',
+      widthCm: dims.w || 42,
+      depthCm: dims.d || 34,
+      heightCm: dims.h || 175,
+      yCm: 0,
+      mountMode: 'wall',
+      colorHex: color || '#b6906a',
+      accentHex: '#f2eee7',
+    };
+  }
+  if (norm.includes('camasir sepet')) {
+    return {
+      kind: 'parametric',
+      parametricKind: 'laundry_basket',
+      name: 'Çamaşır Sepeti',
+      category: 'Banyo & WC',
+      widthCm: dims.w || 42,
+      depthCm: dims.d || 42,
+      heightCm: dims.h || 60,
+      yCm: 0,
+      mountMode: 'floor',
+      colorHex: color || '#c6b194',
+      accentHex: '#f2efe9',
     };
   }
   if (norm.includes('klozet') || norm.includes('tuvalet') || /\bwc\b/.test(norm)) {
@@ -322,7 +548,7 @@ export function parseQuickAddQuery(raw: string, catalog: Product[], ceilingM = 2
       depthCm: dims.d || 95,
       heightCm: dims.h || 205,
       yCm: 0,
-      mountMode: 'floor',
+      mountMode: 'wall',
       colorHex: color || '#242528',
       accentHex: '#cfd4da',
     };
@@ -337,9 +563,99 @@ export function parseQuickAddQuery(raw: string, catalog: Product[], ceilingM = 2
       depthCm: dims.d || 60,
       heightCm: dims.h || 85,
       yCm: 0,
-      mountMode: 'floor',
+      mountMode: 'wall',
       colorHex: color || '#f4f4f2',
       accentHex: '#2c2e33',
+    };
+  }
+  if (norm.includes('kose koltuk') || norm.includes('l koltuk') || norm.includes('l-koltuk')) {
+    return {
+      kind: 'parametric',
+      parametricKind: 'l_sofa',
+      name: 'Köşe L-Koltuk',
+      category: 'Kanepe',
+      widthCm: dims.w || 280,
+      depthCm: dims.d || 175,
+      heightCm: dims.h || 82,
+      yCm: 0,
+      mountMode: 'floor',
+      colorHex: color || '#cbc3b6',
+      accentHex: '#2c2926',
+    };
+  }
+  if (norm.includes('sifonyer')) {
+    return {
+      kind: 'parametric',
+      parametricKind: 'dresser',
+      name: 'Şifonyer (5 Çekmece)',
+      category: 'Depolama',
+      widthCm: dims.w || 110,
+      depthCm: dims.d || 48,
+      heightCm: dims.h || 105,
+      yCm: 0,
+      mountMode: 'wall',
+      colorHex: color || '#d9d2c7',
+      accentHex: '#2a2927',
+    };
+  }
+  if (norm.includes('vestiyer') || norm.includes('portmanto') || norm.includes('askilik')) {
+    return {
+      kind: 'parametric',
+      parametricKind: 'coat_rack',
+      name: 'Vestiyer / Portmanto',
+      category: 'Depolama',
+      widthCm: dims.w || 140,
+      depthCm: dims.d || 42,
+      heightCm: dims.h || 215,
+      yCm: 0,
+      mountMode: 'wall',
+      colorHex: color || '#b48c62',
+      accentHex: '#edeae3',
+    };
+  }
+  if (norm.includes('bank') || norm.includes('sedir')) {
+    return {
+      kind: 'parametric',
+      parametricKind: 'dining_bench',
+      name: 'Yemek Bankı / Sedir',
+      category: 'Oturma',
+      widthCm: dims.w || 150,
+      depthCm: dims.d || 42,
+      heightCm: dims.h || 46,
+      yCm: 0,
+      mountMode: 'floor',
+      colorHex: color || '#c9b8a3',
+      accentHex: '#4e3b2c',
+    };
+  }
+  if (norm.includes('aplik')) {
+    return {
+      kind: 'parametric',
+      parametricKind: 'wall_sconce',
+      name: 'Pirinç Duvar Apliği',
+      category: 'Aydınlatma',
+      widthCm: dims.w || 18,
+      depthCm: dims.d || 18,
+      heightCm: dims.h || 32,
+      yCm: 160,
+      mountMode: 'wall',
+      colorHex: color || '#c6a260',
+      accentHex: '#fff5e0',
+    };
+  }
+  if (norm.includes('radyator') || norm.includes('petek') || norm.includes('kalorifer')) {
+    return {
+      kind: 'parametric',
+      parametricKind: 'radiator',
+      name: 'Panel Radyatör (Petek)',
+      category: 'İklimlendirme',
+      widthCm: dims.w || 110,
+      depthCm: 10,
+      heightCm: dims.h || 60,
+      yCm: 14,
+      mountMode: 'wall',
+      colorHex: color || '#f3f3f1',
+      accentHex: '#cfd4dc',
     };
   }
 
