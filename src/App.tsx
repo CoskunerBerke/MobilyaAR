@@ -224,9 +224,10 @@ export function App() {
     'all' | 'seating' | 'table-chair' | 'storage-bed' | 'custom'
   >('all');
   const [catalogSearch, setCatalogSearch] = useState('');
+  const [showAllCatalog, setShowAllCatalog] = useState(false);
   const [copiedEmbed, setCopiedEmbed] = useState(false);
-  const [showcaseTab, setShowcaseTab] = useState<'compare' | 'dining' | 'bedroom' | 'product3d'>('compare');
-  const [showcaseSplitPct, setShowcaseSplitPct] = useState(52);
+  const [showcaseTab, setShowcaseTab] = useState<'compare' | 'kitchen' | 'bedroom' | 'product3d'>('compare');
+  const [showcaseSplitPct, setShowcaseSplitPct] = useState(50);
 
   // Kurumsal Demo Talep Formu
   const [demoCompany, setDemoCompany] = useState('');
@@ -298,15 +299,10 @@ export function App() {
     fetchCloudCatalog().then((cloudList) => {
       if (cancelled || cloudList.length === 0) return;
       setProducts((prev) => {
-        const pinned = prev.find((p) => p.id === 'hasagac-lilac-sandalye');
-        const seen = new Set(cloudList.map((p) => p.id));
-        if (pinned) seen.add(pinned.id);
-        const merged = [
-          ...(pinned ? [pinned] : []),
-          ...cloudList.filter((c) => c.id !== 'hasagac-lilac-sandalye'),
-          ...prev.filter((p) => !seen.has(p.id)),
-        ];
-        return merged;
+        const seen = new Set(prev.map((p) => p.id));
+        const extraCloud = cloudList.filter((c) => c.id !== 'hasagac-lilac-sandalye' && !seen.has(c.id));
+        // Keep curated showroom catalog cleanly first; append cloud-uploaded custom items after (and highlight in "Özel Üretim")
+        return [...prev, ...extraCloud];
       });
     });
 
@@ -614,33 +610,50 @@ export function App() {
     .replace(/ö/g, 'o')
     .replace(/ç/g, 'c');
 
-  const filteredProducts = products.filter((p) => {
-    if (normalizedCatalogQuery) {
-      const hay = `${p.name} ${p.category} ${p.dimensionsCm}`
-        .toLowerCase()
-        .replace(/ı/g, 'i')
-        .replace(/ğ/g, 'g')
-        .replace(/ü/g, 'u')
-        .replace(/ş/g, 's')
-        .replace(/ö/g, 'o')
-        .replace(/ç/g, 'c');
-      if (!hay.includes(normalizedCatalogQuery)) return false;
-    }
-    if (filterTab === 'all') return true;
-    if (filterTab === 'custom') return p.source === 'studyo-cad' || p.source === 'ozel-cad' || Boolean(p.cloudStored);
-    if (filterTab === 'seating') return p.category === 'Kanepe' || p.category === 'Berjer';
-    if (filterTab === 'table-chair')
-      return p.category === 'Masa' || p.category === 'Sandalye' || p.category === 'Sehpa';
-    if (filterTab === 'storage-bed') {
-      return (
-        p.category === 'Kitaplık' ||
-        p.category === 'Raf' ||
-        p.category === 'TV Ünitesi' ||
-        p.category === 'Yatak'
-      );
-    }
-    return true;
-  });
+  const filteredProducts = products
+    .filter((p) => {
+      if (normalizedCatalogQuery) {
+        const hay = `${p.name} ${p.category} ${p.dimensionsCm}`
+          .toLowerCase()
+          .replace(/ı/g, 'i')
+          .replace(/ğ/g, 'g')
+          .replace(/ü/g, 'u')
+          .replace(/ş/g, 's')
+          .replace(/ö/g, 'o')
+          .replace(/ç/g, 'c');
+        if (!hay.includes(normalizedCatalogQuery)) return false;
+      }
+      if (filterTab === 'all') return true;
+      if (filterTab === 'custom') return p.source === 'studyo-cad' || p.source === 'ozel-cad' || Boolean(p.cloudStored);
+      if (filterTab === 'seating') return p.category === 'Kanepe' || p.category === 'Berjer';
+      if (filterTab === 'table-chair')
+        return p.category === 'Masa' || p.category === 'Sandalye' || p.category === 'Sehpa';
+      if (filterTab === 'storage-bed') {
+        return (
+          p.category === 'Kitaplık' ||
+          p.category === 'Raf' ||
+          p.category === 'TV Ünitesi' ||
+          p.category === 'Yatak'
+        );
+      }
+      return true;
+    })
+    .sort((a, b) => {
+      // Always showcase flagship photographed showroom pieces first so the catalog opens with crisp uniform visuals
+      const rank = (x: Product) => {
+        if (x.id === 'hasagac-lilac-sandalye') return 0;
+        if (!x.cloudStored && x.thumbUrl) return 1;
+        if (!x.cloudStored) return 2;
+        if (x.thumbUrl) return 3;
+        return 4;
+      };
+      return rank(a) - rank(b);
+    });
+
+  const visibleCatalogProducts =
+    !showAllCatalog && filterTab === 'all' && !normalizedCatalogQuery
+      ? filteredProducts.slice(0, 9)
+      : filteredProducts;
 
   const featuredIds = [
     'hasagac-lilac-sandalye',
@@ -913,14 +926,14 @@ export function App() {
       <section id="studyo" className="bg-[#faf8f4] border-b border-stone-200">
         <div className="max-w-7xl mx-auto px-4 lg:px-10 py-16 lg:py-24 space-y-14">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
-            {/* Sol (7 sütun): Tek, Derli Toplu İnteraktif Vitrin (Önce/Sonra + V-Ray + Canlı 360° Ürün) */}
+            {/* Sol (7 sütun): Tek, Derli Toplu İnteraktif Vitrin (Gün Işığında HD Önce/Sonra + Mutfak + Yatak Odası + Canlı 360° AR) */}
             <div className="lg:col-span-7 border border-stone-300 bg-white overflow-hidden">
-              <div className="relative aspect-[4/3] bg-[#141312] select-none overflow-hidden">
+              <div className="relative aspect-[16/9] bg-[#141312] select-none overflow-hidden">
                 {showcaseTab === 'compare' ? (
                   <>
                     <img
-                      src="/showcase/scandi-vray.jpg"
-                      alt="MekanAR V-Ray Fotogerçekçi Render Çıktısı"
+                      src="/rooms/hero-luxury-showroom.jpg"
+                      alt="MekanAR Gün Işığı V-Ray Fotogerçekçi Render Çıktısı"
                       className="w-full h-full object-cover block pointer-events-none"
                     />
                     <div
@@ -928,7 +941,7 @@ export function App() {
                       style={{ clipPath: `inset(0 ${100 - showcaseSplitPct}% 0 0)` }}
                     >
                       <img
-                        src="/showcase/scandi-3b.jpg"
+                        src="/showcase/salon-sunlit-3b.jpg"
                         alt="MekanAR 3B Mimari Çalışma Sahnesi"
                         className="w-full h-full object-cover block"
                       />
@@ -945,7 +958,7 @@ export function App() {
                       3B Sahne
                     </span>
                     <span className="absolute top-3 right-3 px-2.5 py-1 bg-white/95 text-stone-950 text-[10px] font-mono font-bold uppercase tracking-wider pointer-events-none">
-                      V-Ray Render
+                      Gün Işığı · V-Ray Render
                     </span>
                     <input
                       type="range"
@@ -957,26 +970,26 @@ export function App() {
                       className="absolute inset-0 w-full h-full opacity-0 cursor-ew-resize z-10"
                     />
                   </>
-                ) : showcaseTab === 'dining' ? (
+                ) : showcaseTab === 'kitchen' ? (
                   <>
                     <img
-                      src="/showcase/dining-vray.jpg"
-                      alt="Modern Yemek Odası V-Ray Render"
+                      src="/showcase/kitchen-sunlit-vray.jpg"
+                      alt="Gün Işığında Modern Mutfak V-Ray Render"
                       className="w-full h-full object-cover block"
                     />
                     <span className="absolute top-3 left-3 px-2.5 py-1 bg-white/95 text-stone-950 text-[10px] font-mono font-bold uppercase tracking-wider">
-                      Yemek Odası · V-Ray Render
+                      Modern Mutfak · Gün Işığı V-Ray
                     </span>
                   </>
                 ) : showcaseTab === 'bedroom' ? (
                   <>
                     <img
-                      src="/showcase/bedroom-vray.jpg"
-                      alt="Ahşap Çıtalı Yatak Odası V-Ray Render"
+                      src="/showcase/bedroom-sunlit-vray.jpg"
+                      alt="Gün Işığında Ahşap Çıtalı Yatak Odası V-Ray Render"
                       className="w-full h-full object-cover block"
                     />
                     <span className="absolute top-3 left-3 px-2.5 py-1 bg-white/95 text-stone-950 text-[10px] font-mono font-bold uppercase tracking-wider">
-                      Yatak Odası · V-Ray Render
+                      Yatak Odası · Gün Işığı V-Ray
                     </span>
                   </>
                 ) : (
@@ -1079,7 +1092,7 @@ export function App() {
                 {(
                   [
                     { id: 'compare' as const, no: '01', label: 'Önce / Sonra' },
-                    { id: 'dining' as const, no: '02', label: 'Yemek Odası' },
+                    { id: 'kitchen' as const, no: '02', label: 'Modern Mutfak' },
                     { id: 'bedroom' as const, no: '03', label: 'Yatak Odası' },
                     { id: 'product3d' as const, no: '04', label: 'Canlı 360° AR' },
                   ] as const
@@ -1310,93 +1323,114 @@ export function App() {
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-              {filteredProducts.map((p) => (
-                <article
-                  key={p.id}
-                  className="group border border-stone-200 hover:border-stone-900 flex flex-col bg-white transition"
-                >
-                  <div className="aspect-[4/3] bg-[#f5f3ee] border-b border-stone-200/80 flex items-center justify-center overflow-hidden relative">
-                    {p.thumbUrl ? (
-                      <img
-                        src={p.thumbUrl}
-                        alt={p.name}
-                        loading="lazy"
-                        className={`w-full h-full transition duration-500 group-hover:scale-[1.03] ${
-                          p.id === 'hasagac-lilac-sandalye'
-                            ? 'object-cover'
-                            : 'object-contain p-6'
-                        }`}
-                      />
-                    ) : (
-                      <model-viewer
-                        src={p.glbUrl}
-                        loading="lazy"
-                        camera-controls
-                        auto-rotate
-                        interaction-prompt="none"
-                        shadow-intensity="1"
-                        environment-image="neutral"
-                        style={{ width: '100%', height: '100%' }}
-                      />
-                    )}
-                    {p.cloudStored && (
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteCloudItem(p)}
-                        className="absolute top-3 right-3 p-1.5 bg-white/90 hover:bg-stone-950 text-stone-600 hover:text-white border border-stone-200 transition"
-                        title="Kalıcı buluttan sil"
-                        aria-label="Ürünü sil"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
+            <div className="space-y-8">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                {visibleCatalogProducts.map((p) => {
+                  const isLifestylePhoto = p.id === 'hasagac-lilac-sandalye' || Boolean(p.cloudStored);
+                  return (
+                    <article
+                      key={p.id}
+                      className="group border border-stone-200 hover:border-stone-900 flex flex-col bg-white transition"
+                    >
+                      <div className="aspect-[4/3] bg-[#f4f2ed] border-b border-stone-200/80 flex items-center justify-center overflow-hidden relative">
+                        {p.thumbUrl ? (
+                          <img
+                            src={p.thumbUrl}
+                            alt={p.name}
+                            loading="lazy"
+                            className={`w-full h-full transition duration-500 group-hover:scale-[1.03] ${
+                              isLifestylePhoto
+                                ? 'object-cover object-center'
+                                : 'object-contain p-5 mix-blend-multiply'
+                            }`}
+                          />
+                        ) : (
+                          <model-viewer
+                            src={p.glbUrl}
+                            loading="lazy"
+                            camera-controls
+                            auto-rotate
+                            interaction-prompt="none"
+                            shadow-intensity="1.2"
+                            exposure="1.05"
+                            environment-image="neutral"
+                            camera-orbit="28deg 74deg auto"
+                            style={{ width: '100%', height: '100%' }}
+                          />
+                        )}
+                        {p.cloudStored && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteCloudItem(p)}
+                            className="absolute top-3 right-3 p-1.5 bg-white/90 hover:bg-stone-950 text-stone-600 hover:text-white border border-stone-200 transition"
+                            title="Kalıcı buluttan sil"
+                            aria-label="Ürünü sil"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
 
-                  <div className="p-5 flex items-start justify-between gap-3 flex-1">
-                    <div className="min-w-0">
-                      <p className="text-[11px] font-mono uppercase tracking-wider text-stone-400">
-                        {p.category}
-                      </p>
-                      <h3 className="font-display text-[15px] font-bold text-stone-950 mt-0.5 truncate">
-                        {p.name}
-                      </h3>
-                      <p className="text-xs font-mono text-stone-500 mt-1">{p.dimensionsCm}</p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setQrMode('ar');
-                        setQrFor(p);
-                      }}
-                      className="p-2 border border-stone-200 hover:border-stone-950 bg-[#faf8f4] text-stone-700 hover:text-stone-950 shrink-0 transition"
-                      aria-label="Telefonda QR ile aç"
-                      title="Telefon kamerasıyla okutmak için QR kod"
-                    >
-                      <QrCode className="w-4 h-4" />
-                    </button>
-                  </div>
+                      <div className="p-5 flex items-start justify-between gap-3 flex-1">
+                        <div className="min-w-0">
+                          <p className="text-[11px] font-mono uppercase tracking-wider text-stone-400">
+                            {p.category}
+                          </p>
+                          <h3 className="font-display text-[15px] font-bold text-stone-950 mt-0.5 truncate">
+                            {p.name}
+                          </h3>
+                          <p className="text-xs font-mono text-stone-500 mt-1">{p.dimensionsCm}</p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setQrMode('ar');
+                            setQrFor(p);
+                          }}
+                          className="p-2 border border-stone-200 hover:border-stone-950 bg-[#faf8f4] text-stone-700 hover:text-stone-950 shrink-0 transition"
+                          aria-label="Telefonda QR ile aç"
+                          title="Telefon kamerasıyla okutmak için QR kod"
+                        >
+                          <QrCode className="w-4 h-4" />
+                        </button>
+                      </div>
 
-                  <div className="px-5 pb-5 grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setActiveState({ product: p, mode: 'ar' })}
-                      className="py-2.5 bg-stone-950 hover:bg-stone-800 text-white text-xs font-bold transition whitespace-nowrap"
-                    >
-                      Canlı AR
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setActiveState({ product: p, mode: 'planner', studioPreset: 'living' })
-                      }
-                      className="py-2.5 border border-stone-300 hover:border-stone-950 bg-white text-stone-900 text-xs font-semibold transition whitespace-nowrap"
-                    >
-                      3B Odada Dene
-                    </button>
-                  </div>
-                </article>
-              ))}
+                      <div className="px-5 pb-5 grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setActiveState({ product: p, mode: 'ar' })}
+                          className="py-2.5 bg-stone-950 hover:bg-stone-800 text-white text-xs font-bold transition whitespace-nowrap"
+                        >
+                          Canlı AR
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setActiveState({ product: p, mode: 'planner', studioPreset: 'living' })
+                          }
+                          className="py-2.5 border border-stone-300 hover:border-stone-950 bg-white text-stone-900 text-xs font-semibold transition whitespace-nowrap"
+                        >
+                          3B Odada Dene
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+
+              {filterTab === 'all' && !normalizedCatalogQuery && filteredProducts.length > 9 && (
+                <div className="flex justify-center pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowAllCatalog((v) => !v)}
+                    className="px-6 py-3 border border-stone-950 bg-white hover:bg-stone-950 hover:text-white text-stone-950 text-xs font-bold uppercase tracking-wider transition"
+                  >
+                    {showAllCatalog
+                      ? 'Daha Az Göster'
+                      : `Tüm Kataloğu Göster (${filteredProducts.length} Ürün)`}
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -1505,60 +1539,62 @@ export function App() {
         </div>
       </section>
 
-      {/* BÖLÜM 06: MİMARİ GALERİ (2x2) & KURUMSAL İLETİŞİM + HARİTA */}
+      {/* BÖLÜM 06: MİMARİ GALERİ (2x2 — 4 FARKLI ODA TİPİNDE GÜN IŞIĞI V-RAY PORTFÖYÜ) */}
       <section id="galeri" className="bg-[#faf8f4] border-b border-stone-200">
         <div className="max-w-7xl mx-auto px-4 lg:px-10 py-16 lg:py-20">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10">
             <div className="space-y-1.5">
               <p className="text-[11px] font-mono uppercase tracking-[0.2em] text-[#9c7349]">
-                Mekân Galerisi
+                Mekân Portföyü
               </p>
               <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-stone-950">
-                Gerçek mekânlarda 3B yerleşim ve canlı AR sahneleri
+                Salon, mutfak, yatak odası ve banyoda 3B tasarım örnekleri
               </h2>
             </div>
             <a
               href="/mimari"
-              className="px-5 py-3 border border-stone-950 bg-white hover:bg-stone-950 hover:text-white text-stone-950 text-xs font-bold transition whitespace-nowrap shrink-0 self-start sm:self-auto"
+              className="px-5 py-3 bg-stone-950 hover:bg-stone-800 text-white text-xs font-bold inline-flex items-center gap-1.5 transition whitespace-nowrap shrink-0 self-start sm:self-auto"
             >
-              Mimari Stüdyoya Geç →
+              <span>Kendi Odanı Tasarla</span>
+              <ArrowUpRight className="w-3.5 h-3.5" />
             </a>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {[
               {
-                img: '/rooms/hero-luxury-showroom.jpg',
+                img: '/showcase/kitchen-sunlit-vray.jpg',
                 no: '01',
-                title: 'Showroom 1:1 AR Sunumu',
-                sub: 'Müşterinin kendi odasında gerçek ölçüyle satış kapatma',
-                preset: DEMO_STUDIO_PRESETS[0],
+                room: 'Mutfak Tasarımı',
+                title: 'Kulpsuz Mat Vizon Mutfak & Kahvaltı Barı',
+                sub: 'İki katlı üst dolaplar, kuvars tezgah, şelale ada ve cam küre bar sarkıtları',
               },
               {
-                img: '/rooms/ar-studio-editorial.jpg',
+                img: '/showcase/dining-sunlit-vray.jpg',
                 no: '02',
-                title: 'Doğal Gün Işığında Zemin Kilidi',
-                sub: 'iPhone ve Android kamerasında kaymayan gerçek temas gölgesi',
-                preset: DEMO_STUDIO_PRESETS[1],
+                room: 'Yemek Odası',
+                title: 'Traverten Masa & Işıklı Ceviz Vitrin',
+                sub: 'Doğal gün ışığında masif meşe zemin, bukle sandalyeler ve vitrin aydınlatması',
               },
               {
-                img: PRESET_ROOM_IMAGES.living,
+                img: '/showcase/bedroom-sunlit-vray.jpg',
                 no: '03',
-                title: '3B Oda Stüdyosu · Balıksırtı Meşe',
-                sub: '10 marka gerçek parke, duvar boyası ve 3B çıta panelleri',
-                preset: DEMO_STUDIO_PRESETS[0],
+                room: 'Yatak Odası',
+                title: '3B Akustik Lambri Duvarlı Süit Oda',
+                sub: 'Gerçek 3B ceviz çıta panel, gizli tavan LED’i ve balıksırtı meşe parke',
               },
               {
-                img: PRESET_ROOM_IMAGES.grand,
+                img: '/showcase/bathroom-sunlit-vray.jpg',
                 no: '04',
-                title: 'Traverten Galeri & Fotoğraftan 3B',
-                sub: 'Tek ilham fotoğrafından saniyeler içinde gezilebilir 3B oda',
-                preset: DEMO_STUDIO_PRESETS[2],
+                room: 'Banyo & Spa',
+                title: 'Traverten Spa Banyo & Yağmur Duş Seti',
+                sub: 'Serbest oval küvet, mat siyah duş başlığı, havlupan ve arkadan LED’li ayna',
               },
             ].map((card) => (
-              <article
+              <a
                 key={card.no}
-                className="group border border-stone-200 bg-white overflow-hidden flex flex-col"
+                href="/mimari"
+                className="group border border-stone-200 hover:border-stone-900 bg-white overflow-hidden flex flex-col transition"
               >
                 <div className="aspect-[16/10] bg-stone-100 overflow-hidden relative border-b border-stone-200">
                   <img
@@ -1570,29 +1606,19 @@ export function App() {
                 </div>
                 <div className="p-5 flex items-center justify-between gap-4">
                   <div className="min-w-0">
-                    <p className="text-[10px] font-mono text-[#9c7349]">
-                      {card.no} · {card.preset.dimensionsLabel}
+                    <p className="text-[10px] font-mono uppercase tracking-wider text-[#9c7349]">
+                      {card.no} · {card.room}
                     </p>
                     <h3 className="font-display text-sm sm:text-base font-bold text-stone-950 mt-0.5">
                       {card.title}
                     </h3>
-                    <p className="text-xs text-stone-600 mt-0.5">{card.sub}</p>
+                    <p className="text-xs text-stone-600 mt-1 leading-relaxed">{card.sub}</p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setActiveState({
-                        product: stageProduct,
-                        mode: 'planner',
-                        studioPreset: card.preset.id,
-                      })
-                    }
-                    className="px-3.5 py-2 border border-stone-950 bg-white hover:bg-stone-950 hover:text-white text-stone-950 text-xs font-bold whitespace-nowrap shrink-0 transition"
-                  >
-                    3B Aç
-                  </button>
+                  <span className="w-9 h-9 border border-stone-300 group-hover:border-stone-950 group-hover:bg-stone-950 group-hover:text-white text-stone-900 flex items-center justify-center shrink-0 transition">
+                    <ArrowUpRight className="w-4 h-4" />
+                  </span>
                 </div>
-              </article>
+              </a>
             ))}
           </div>
         </div>

@@ -33,10 +33,7 @@ html, body {
   display: flex;
   width: max-content;
   animation: river-continuous 44s linear infinite;
-}
-
-.animate-river-continuous:hover {
-  animation-play-state: paused;
+  will-change: transform;
 }
 
 /* Custom sleek scrollbars */
