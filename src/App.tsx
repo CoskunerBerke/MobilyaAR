@@ -9,16 +9,12 @@ import {
   Copy,
   Download,
   HardDrive,
-  Layers,
   Loader2,
-  Moon,
   Plus,
   QrCode,
   Search,
   Server,
-  Smartphone,
   Sparkles,
-  Sun,
   Trash2,
   Upload,
   X,
@@ -26,7 +22,7 @@ import {
 import { PRODUCTS, findProduct, resolveStaticUsdzUrl, type Product } from './lib/products';
 import { buildShareUrl, getPublicOrigin } from './lib/server';
 import { convertCadFileToGlb } from './lib/cadImport';
-import { DEMO_STUDIO_PRESETS, type DemoStudioPresetId } from './lib/demoRooms';
+import type { DemoStudioPresetId } from './lib/demoRooms';
 import {
   RUNPOD_GPU_TIERS,
   getMembershipState,
@@ -94,11 +90,17 @@ function getOrientationGuide(dimensionsCm: string): 'landscape' | 'portrait' {
   return Number.isFinite(w) && w >= 135 ? 'landscape' : 'portrait';
 }
 
-const PRESET_ROOM_IMAGES: Record<DemoStudioPresetId, string> = {
-  living: '/rooms/room-oak.jpg',
-  bedroom: '/rooms/room-rug.jpg',
-  grand: '/rooms/room-travertine.jpg',
-};
+const EDITORIAL_THUMB_IDS = new Set([
+  'hasagac-lilac-sandalye',
+  'ikea-landskrona-sofa',
+  'ikea-uppland-sofa',
+  'ikea-morabo-chaise',
+  'ikea-kivik-sofa',
+  'ikea-friheten-corner',
+  'ikea-strandmon-chair',
+  'ikea-lisabo-table',
+  'ikea-stockholm-coffee',
+]);
 
 const SECTOR_REVIEWS = [
   {
@@ -149,8 +151,7 @@ type ActiveViewState = {
 export function App() {
   const [products, setProducts] = useState<Product[]>(PRODUCTS);
   const [stageProductId, setStageProductId] = useState<string>('hasagac-lilac-sandalye');
-  const [stageBackdrop, setStageBackdrop] = useState<'oak' | 'travertine' | 'mediterranean' | 'studio'>('oak');
-  const [stageLighting, setStageLighting] = useState<'day' | 'evening'>('day');
+  const [stageBackdrop, setStageBackdrop] = useState<'gallery' | 'obsidian'>('gallery');
 
   const [activeState, setActiveState] = useState<ActiveViewState | null>(() => {
     const q = new URLSearchParams(window.location.search);
@@ -674,10 +675,18 @@ export function App() {
   const embedSampleUrl = `${getPublicOrigin()}/?urun=hasagac-lilac-sandalye&mod=ar`;
 
   const stageBackdrops = [
-    { id: 'oak' as const, label: 'Meşe Salon', sub: 'Balıksırtı Parke', img: '/rooms/room-oak.jpg' },
-    { id: 'travertine' as const, label: 'Traverten', sub: 'Mimari Galeri', img: '/rooms/room-travertine.jpg' },
-    { id: 'mediterranean' as const, label: 'Akdeniz', sub: 'Doğal Gün Işığı', img: '/rooms/ar-studio-editorial.jpg' },
-    { id: 'studio' as const, label: 'Stüdyo', sub: 'Koyu Müze Zemini', img: null },
+    {
+      id: 'gallery' as const,
+      label: 'Galeri Stüdyo',
+      bg: 'radial-gradient(ellipse at 50% 45%, #ffffff 0%, #f3f0e8 60%, #e4ded3 100%)',
+      dark: false,
+    },
+    {
+      id: 'obsidian' as const,
+      label: 'Koyu Stüdyo',
+      bg: 'radial-gradient(ellipse at 50% 42%, #2c2925 0%, #171614 64%, #0c0c0b 100%)',
+      dark: true,
+    },
   ];
   const activeBackdrop = stageBackdrops.find((b) => b.id === stageBackdrop) || stageBackdrops[0];
 
@@ -993,18 +1002,12 @@ export function App() {
                     </span>
                   </>
                 ) : (
-                  /* Canlı 360° İnteraktif Ürün & Oda Zemin Testi (Sayfadaki tek aktif 3B izleyici!) */
-                  <div className="relative w-full h-full">
-                    {activeBackdrop.img && (
-                      <img
-                        src={activeBackdrop.img}
-                        alt={activeBackdrop.label}
-                        className={`absolute inset-0 w-full h-full object-cover object-bottom transition duration-500 pointer-events-none select-none ${
-                          stageLighting === 'evening' ? 'brightness-[0.58]' : 'brightness-[0.94]'
-                        }`}
-                      />
-                    )}
-                    <div className="relative z-10 w-full h-full pt-8 pb-10">
+                  /* Canlı 360° Müze Stüdyosu + Gerçek Odanda 1:1 QR Kartı (Sahte 2B oda yapıştırması yok!) */
+                  <div
+                    className="relative w-full h-full transition-colors duration-500"
+                    style={{ background: activeBackdrop.bg }}
+                  >
+                    <div className="relative z-10 w-full h-full pt-10 pb-12">
                       <model-viewer
                         src={stageProduct.glbUrl}
                         ios-src={stageIosSrc}
@@ -1016,9 +1019,9 @@ export function App() {
                         camera-controls
                         auto-rotate
                         interaction-prompt="none"
-                        shadow-intensity={stageLighting === 'evening' ? '1.7' : '1.4'}
-                        shadow-softness="0.72"
-                        exposure={stageLighting === 'evening' ? '0.85' : '1.12'}
+                        shadow-intensity={activeBackdrop.dark ? '1.65' : '1.35'}
+                        shadow-softness="0.85"
+                        exposure={activeBackdrop.dark ? '0.96' : '0.92'}
                         environment-image="neutral"
                         camera-orbit="26deg 76deg auto"
                         style={{ width: '100%', height: '100%' }}
@@ -1026,62 +1029,76 @@ export function App() {
                         <button slot="ar-button" style={{ display: 'none' }} aria-hidden="true" />
                       </model-viewer>
                     </div>
-                    <div className="absolute top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2">
+
+                    {/* Üst: Sade Stüdyo Zemini Seçici + 1:1 Ölçü */}
+                    <div className="absolute top-3 left-3 right-3 z-20 flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1">
                         {stageBackdrops.map((b) => (
                           <button
                             key={b.id}
                             type="button"
                             onClick={() => setStageBackdrop(b.id)}
-                            className={`px-2 py-1 text-[10px] font-semibold border transition ${
+                            className={`px-2.5 py-1 text-[10px] font-semibold border transition ${
                               stageBackdrop === b.id
-                                ? 'border-white bg-white text-stone-950'
-                                : 'border-white/25 bg-black/60 text-stone-200 hover:border-white'
+                                ? 'border-stone-950 bg-stone-950 text-white'
+                                : activeBackdrop.dark
+                                ? 'border-white/25 bg-black/50 text-stone-200 hover:border-white'
+                                : 'border-stone-300 bg-white/85 text-stone-800 hover:border-stone-950'
                             }`}
                           >
                             {b.label}
                           </button>
                         ))}
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => setStageLighting((l) => (l === 'day' ? 'evening' : 'day'))}
-                        className="px-2 py-1 text-[10px] font-semibold border border-white/25 bg-black/60 text-white inline-flex items-center gap-1"
+                      <span
+                        className={`px-2.5 py-1 text-[10px] font-mono border ${
+                          activeBackdrop.dark
+                            ? 'border-white/20 bg-black/60 text-stone-200'
+                            : 'border-stone-300 bg-white/90 text-stone-700'
+                        }`}
                       >
-                        {stageLighting === 'day' ? (
-                          <>
-                            <Sun className="w-3 h-3 text-[#dfc29e]" />
-                            <span>Gündüz</span>
-                          </>
-                        ) : (
-                          <>
-                            <Moon className="w-3 h-3 text-[#dfc29e]" />
-                            <span>Akşam</span>
-                          </>
-                        )}
-                      </button>
+                        {stageProduct.dimensionsCm}
+                      </span>
                     </div>
-                    <div className="absolute bottom-3 left-3 right-3 z-20 flex items-center justify-between gap-2">
+
+                    {/* Alt: Ürün Değiştirici + Telefonla Gerçek Odanda 1:1 Gör (QR Kartı) */}
+                    <div className="absolute bottom-3 left-3 right-3 z-20 flex items-end justify-between gap-2">
                       <div className="flex items-center gap-1 overflow-x-auto">
                         {featuredProducts.map((fp) => (
                           <button
                             key={fp.id}
                             type="button"
                             onClick={() => setStageProductId(fp.id)}
-                            className={`px-2 py-1 text-[10px] font-semibold border whitespace-nowrap transition ${
+                            className={`px-2.5 py-1 text-[10px] font-semibold border whitespace-nowrap transition ${
                               fp.id === stageProduct.id
-                                ? 'border-white bg-white text-stone-950'
-                                : 'border-white/25 bg-black/65 text-stone-200 hover:border-white'
+                                ? 'border-stone-950 bg-stone-950 text-white'
+                                : activeBackdrop.dark
+                                ? 'border-white/25 bg-black/60 text-stone-200 hover:border-white'
+                                : 'border-stone-300 bg-white/90 text-stone-800 hover:border-stone-950'
                             }`}
                           >
                             {fp.name.split(' ')[0]}
                           </button>
                         ))}
                       </div>
-                      <span className="hidden sm:inline-flex items-center gap-1 px-2 py-1 bg-black/70 text-[10px] font-mono text-stone-200 whitespace-nowrap">
-                        <Smartphone className="w-3 h-3 text-[#dfc29e]" />
-                        {stageOrient === 'landscape' ? '2.5–3 m' : '1.5–2 m'} · {stageProduct.dimensionsCm}
-                      </span>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setQrMode('ar');
+                          setQrFor(stageProduct);
+                        }}
+                        className="hidden sm:flex items-center gap-2.5 px-2.5 py-1.5 bg-white border border-stone-950 text-stone-950 hover:bg-stone-950 hover:text-white transition shrink-0 shadow-sm"
+                        title="Gerçek kamerada 1:1 AR açmak için telefonla okutun"
+                      >
+                        <QRCodeSVG value={qrUrl(stageProduct, 'ar')} size={34} />
+                        <div className="text-left leading-tight">
+                          <p className="text-[9px] font-mono uppercase opacity-70">
+                            {stageOrient === 'landscape' ? '2.5–3 m AR' : '1.5–2 m AR'}
+                          </p>
+                          <p className="text-[11px] font-bold">Odanda 1:1 Gör</p>
+                        </div>
+                      </button>
                     </div>
                   </div>
                 )}
@@ -1326,13 +1343,17 @@ export function App() {
             <div className="space-y-8">
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
                 {visibleCatalogProducts.map((p) => {
-                  const isLifestylePhoto = p.id === 'hasagac-lilac-sandalye' || Boolean(p.cloudStored);
+                  const isLifestylePhoto = EDITORIAL_THUMB_IDS.has(p.id) || Boolean(p.cloudStored);
                   return (
                     <article
                       key={p.id}
                       className="group border border-stone-200 hover:border-stone-900 flex flex-col bg-white transition"
                     >
-                      <div className="aspect-[4/3] bg-[#f4f2ed] border-b border-stone-200/80 flex items-center justify-center overflow-hidden relative">
+                      <div
+                        className={`aspect-[4/3] border-b border-stone-200/80 flex items-center justify-center overflow-hidden relative ${
+                          isLifestylePhoto ? 'bg-[#ebe7df]' : 'bg-white'
+                        }`}
+                      >
                         {p.thumbUrl ? (
                           <img
                             src={p.thumbUrl}
@@ -1341,7 +1362,7 @@ export function App() {
                             className={`w-full h-full transition duration-500 group-hover:scale-[1.03] ${
                               isLifestylePhoto
                                 ? 'object-cover object-center'
-                                : 'object-contain p-5 mix-blend-multiply'
+                                : 'object-contain p-5'
                             }`}
                           />
                         ) : (
@@ -1668,19 +1689,19 @@ export function App() {
               <div className="grid grid-cols-2 gap-3 pt-1 text-xs text-stone-600">
                 <div>
                   <p className="text-[10px] font-mono uppercase text-stone-400">Çalışma Saatleri</p>
-                  <p className="font-semibold text-stone-900 mt-0.5">Pzt – Cmt · 09:00 – 19:00</p>
+                  <p className="font-semibold text-stone-900 mt-0.5">Pazartesi – Pazar · 09:00 – 21:00</p>
                 </div>
                 <div>
                   <p className="text-[10px] font-mono uppercase text-stone-400">Hizmet Bölgesi</p>
-                  <p className="font-semibold text-stone-900 mt-0.5">İstanbul · İnegöl · Tüm Türkiye</p>
+                  <p className="font-semibold text-stone-900 mt-0.5">Tüm Türkiye</p>
                 </div>
               </div>
             </div>
 
             <div className="border border-stone-200 overflow-hidden bg-white">
               <iframe
-                title="MekanAR Konum"
-                src="https://maps.google.com/maps?q=Istanbul,Turkiye&t=&z=11&ie=UTF8&iwloc=&output=embed"
+                title="MekanAR Türkiye Hizmet Ağı"
+                src="https://maps.google.com/maps?q=Turkiye&t=&z=5&ie=UTF8&iwloc=&output=embed"
                 loading="lazy"
                 className="w-full h-48 grayscale contrast-[1.05]"
               />
