@@ -704,7 +704,7 @@ export function App() {
   }
 
   return (
-    <div className="min-h-screen bg-[#faf8f4] text-stone-950 overflow-x-hidden pb-16 md:pb-0">
+    <div className="min-h-screen bg-[#faf8f4] text-stone-950 overflow-x-clip pb-16 md:pb-0">
       {/* Üst Menü — Sade, Tek Satır, Her Şey Tek Bakışta Net */}
       <header className="h-16 border-b border-white/10 px-4 lg:px-10 flex items-center justify-between gap-4 sticky top-0 bg-[#0b0b0a]/95 backdrop-blur-xl text-white z-30">
         <a href="#" className="flex items-center gap-2.5 whitespace-nowrap shrink-0">
@@ -1329,10 +1329,16 @@ export function App() {
                         }`}
                       />
                     ) : (
-                      <div className="w-full h-full flex flex-col items-center justify-center gap-2 text-stone-500">
-                        <Layers className="w-6 h-6 text-stone-400" />
-                        <span className="text-[11px] font-medium">3B Model Hazır</span>
-                      </div>
+                      <model-viewer
+                        src={p.glbUrl}
+                        loading="lazy"
+                        camera-controls
+                        auto-rotate
+                        interaction-prompt="none"
+                        shadow-intensity="1"
+                        environment-image="neutral"
+                        style={{ width: '100%', height: '100%' }}
+                      />
                     )}
                     {p.cloudStored && (
                       <button
