@@ -259,7 +259,9 @@ export const ArchitecturalStudioPage: React.FC = () => {
     return createDefaultArchitectProject(PRODUCTS);
   });
 
-  // 30-step full architectural Undo / Redo history (coalesces continuous slider ticks, preserves every structural edit)
+  // 30-step full architectural Undo / Redo history (strict-mode safe: mutates history stacks synchronously via projectRef, never inside React state updaters!)
+  const projectRef = useRef<ArchRoomProject>(project);
+  projectRef.current = project;
   const undoStackRef = useRef<ArchRoomProject[]>([]);
   const redoStackRef = useRef<ArchRoomProject[]>([]);
   const lastHistoryPushTsRef = useRef<number>(0);
@@ -269,29 +271,29 @@ export const ArchitecturalStudioPage: React.FC = () => {
   const [stylePanelOpen, setStylePanelOpen] = useState<boolean>(true);
 
   const setProject = useCallback((action: React.SetStateAction<ArchRoomProject>) => {
-    setProjectRaw((prev) => {
-      const next = typeof action === 'function' ? (action as (p: ArchRoomProject) => ArchRoomProject)(prev) : action;
-      if (next === prev) return prev;
-      const now = Date.now();
-      const structuralChange =
-        next.objects.length !== prev.objects.length ||
-        (next.adjacentRooms?.length || 0) !== (prev.adjacentRooms?.length || 0) ||
-        next.windows.length !== prev.windows.length ||
-        next.doors.length !== prev.doors.length ||
-        (next.wallZones?.length || 0) !== (prev.wallZones?.length || 0);
-      if (structuralChange || now - lastHistoryPushTsRef.current > 450) {
-        try {
-          const clone = JSON.parse(JSON.stringify(prev)) as ArchRoomProject;
-          undoStackRef.current = [...undoStackRef.current.slice(-29), clone];
-          redoStackRef.current = [];
-          lastHistoryPushTsRef.current = now;
-          setHistoryCounts({ undo: undoStackRef.current.length, redo: 0 });
-        } catch {
-          /* ignore serialization fallback */
-        }
+    const prev = projectRef.current;
+    const next = typeof action === 'function' ? (action as (p: ArchRoomProject) => ArchRoomProject)(prev) : action;
+    if (next === prev) return;
+    const now = Date.now();
+    const structuralChange =
+      next.objects.length !== prev.objects.length ||
+      (next.adjacentRooms?.length || 0) !== (prev.adjacentRooms?.length || 0) ||
+      next.windows.length !== prev.windows.length ||
+      next.doors.length !== prev.doors.length ||
+      (next.wallZones?.length || 0) !== (prev.wallZones?.length || 0);
+    if (structuralChange || now - lastHistoryPushTsRef.current > 450) {
+      try {
+        const clone = JSON.parse(JSON.stringify(prev)) as ArchRoomProject;
+        undoStackRef.current = [...undoStackRef.current.slice(-29), clone];
+        redoStackRef.current = [];
+        lastHistoryPushTsRef.current = now;
+        setHistoryCounts({ undo: undoStackRef.current.length, redo: 0 });
+      } catch {
+        /* ignore serialization fallback */
       }
-      return next;
-    });
+    }
+    projectRef.current = next;
+    setProjectRaw(next);
   }, []);
   const activeClient = useMemo(
     () => clientProjects.find((c) => c.id === activeClientId) || null,
@@ -831,7 +833,17 @@ export const ArchitecturalStudioPage: React.FC = () => {
       if (undoSnapshotRef.current) {
         const snap = undoSnapshotRef.current;
         undoSnapshotRef.current = null;
+        try {
+          redoStackRef.current = [
+            ...redoStackRef.current.slice(-29),
+            JSON.parse(JSON.stringify(projectRef.current)) as ArchRoomProject,
+          ];
+        } catch {
+          /* ignore */
+        }
+        projectRef.current = snap.project;
         setProjectRaw(snap.project);
+        setHistoryCounts({ undo: undoStackRef.current.length, redo: redoStackRef.current.length });
         setActiveRoomId(snap.activeRoomId);
         setSelection(null);
         setToastCanUndo(false);
@@ -841,14 +853,16 @@ export const ArchitecturalStudioPage: React.FC = () => {
     }
     const previous = stack[stack.length - 1];
     undoStackRef.current = stack.slice(0, -1);
-    setProjectRaw((cur) => {
-      try {
-        redoStackRef.current = [...redoStackRef.current.slice(-29), JSON.parse(JSON.stringify(cur)) as ArchRoomProject];
-      } catch {
-        /* ignore */
-      }
-      return previous;
-    });
+    try {
+      redoStackRef.current = [
+        ...redoStackRef.current.slice(-29),
+        JSON.parse(JSON.stringify(projectRef.current)) as ArchRoomProject,
+      ];
+    } catch {
+      /* ignore */
+    }
+    projectRef.current = previous;
+    setProjectRaw(previous);
     setHistoryCounts({ undo: undoStackRef.current.length, redo: redoStackRef.current.length });
     setSelection(null);
     setToastCanUndo(false);
@@ -860,14 +874,16 @@ export const ArchitecturalStudioPage: React.FC = () => {
     if (stack.length === 0) return;
     const nextProj = stack[stack.length - 1];
     redoStackRef.current = stack.slice(0, -1);
-    setProjectRaw((cur) => {
-      try {
-        undoStackRef.current = [...undoStackRef.current.slice(-29), JSON.parse(JSON.stringify(cur)) as ArchRoomProject];
-      } catch {
-        /* ignore */
-      }
-      return nextProj;
-    });
+    try {
+      undoStackRef.current = [
+        ...undoStackRef.current.slice(-29),
+        JSON.parse(JSON.stringify(projectRef.current)) as ArchRoomProject,
+      ];
+    } catch {
+      /* ignore */
+    }
+    projectRef.current = nextProj;
+    setProjectRaw(nextProj);
     setHistoryCounts({ undo: undoStackRef.current.length, redo: redoStackRef.current.length });
     setSelection(null);
     showToast('İleri alındı (Ctrl+Y)');
@@ -998,14 +1014,16 @@ export const ArchitecturalStudioPage: React.FC = () => {
       if (undoStackRef.current.length > 0) {
         undoStackRef.current = undoStackRef.current.slice(0, -1);
       }
-      setProjectRaw((cur) => {
-        try {
-          redoStackRef.current = [...redoStackRef.current.slice(-29), JSON.parse(JSON.stringify(cur)) as ArchRoomProject];
-        } catch {
-          /* ignore */
-        }
-        return snap.project;
-      });
+      try {
+        redoStackRef.current = [
+          ...redoStackRef.current.slice(-29),
+          JSON.parse(JSON.stringify(projectRef.current)) as ArchRoomProject,
+        ];
+      } catch {
+        /* ignore */
+      }
+      projectRef.current = snap.project;
+      setProjectRaw(snap.project);
       setHistoryCounts({ undo: undoStackRef.current.length, redo: redoStackRef.current.length });
       setActiveRoomId(snap.activeRoomId);
       setSelection(null);
@@ -5062,7 +5080,11 @@ export const ArchitecturalStudioPage: React.FC = () => {
             <div className="absolute top-3 right-3 z-20 bg-white/95 border border-amber-700/60 shadow-lg px-2.5 py-1.5 flex items-center gap-2 text-[11px]">
               <Ruler className="w-3.5 h-3.5 text-amber-700 shrink-0" />
               <span className="font-semibold text-stone-900 whitespace-nowrap">
-                {measureMode ? 'Lazer Metre: 2 nokta seçin' : `${measureCount} ölçüm`}
+                {measureMode
+                  ? measureCount > 0
+                    ? `Lazer Metre · ${measureCount} ölçüm`
+                    : 'Lazer Metre: 2 nokta seçin'
+                  : `${measureCount} ölçüm`}
               </span>
               {measureCount > 0 && (
                 <button

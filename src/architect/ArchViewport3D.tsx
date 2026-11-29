@@ -972,7 +972,7 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
           br.planOverlayGroup.visible = mode === 'plan' || (showDoorArcsRef.current && mode !== 'inside');
           br.planLabelsGroup.visible = mode === 'plan';
           br.room3dLabelsGroup.visible = mode === 'free';
-          br.compassRingGroup.visible = mode !== 'inside';
+          br.compassRingGroup.visible = mode !== 'inside' && !readOnlyRef.current;
           br.compassRingGroup.rotation.y = (p.sun.northAngleDeg * Math.PI) / 180;
 
           let mask = '';
