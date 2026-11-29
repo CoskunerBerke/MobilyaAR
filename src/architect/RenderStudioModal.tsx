@@ -257,7 +257,7 @@ export const RenderStudioModal: React.FC<Props> = ({
       const raw = err instanceof Error ? err.message : 'Render üretilemedi.';
       setErrorMsg(
         isGeminiQuotaZeroError(raw)
-          ? 'Google AI Studio görsel kotası sınırlı (Billing gerekli).'
+          ? 'Fotogerçekçi render servisi şu anda yoğun. Lütfen kısa süre sonra tekrar deneyin.'
           : raw
       );
       onToast('Fotogerçekçi render alınamadı.');

@@ -195,7 +195,7 @@ export const Export3dsMaxModal: React.FC<Props> = ({
                 />
                 <span className="leading-snug">
                   <strong className="block text-stone-950">Tüm 3B Mobilyalar</strong>
-                  <span className="text-[10px] text-stone-500">RunPod 2K PBR &amp; sahne eşyaları</span>
+                  <span className="text-[10px] text-stone-500">Yüksek detaylı 3B &amp; sahne eşyaları</span>
                 </span>
               </label>
               <label className="flex items-start gap-2 border border-stone-200 bg-white p-2.5 cursor-pointer hover:border-stone-500 transition">

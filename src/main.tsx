@@ -4,18 +4,39 @@ import './index.css';
 import App from './App';
 
 const ArchitecturalStudioPage = lazy(() => import('./architect/ArchitecturalStudioPage'));
+const AdminPanelPage = lazy(() => import('./admin/AdminPanelPage'));
+
+function getNormalizedPath(): string {
+  return window.location.pathname.replace(/\/+$/, '').toLowerCase();
+}
+
+function isAdminRoute(): boolean {
+  const path = getNormalizedPath();
+  return path === '/admin';
+}
 
 function isArchitecturalStudioRoute(): boolean {
-  const path = window.location.pathname.replace(/\/+$/, '').toLowerCase();
+  const path = getNormalizedPath();
   const q = new URLSearchParams(window.location.search);
   return path === '/mimari' || path === '/mimar' || q.get('mod') === 'mimari';
 }
 
-const isArchRoute = isArchitecturalStudioRoute();
+const isAdmin = isAdminRoute();
+const isArchRoute = !isAdmin && isArchitecturalStudioRoute();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    {isArchRoute ? (
+    {isAdmin ? (
+      <Suspense
+        fallback={
+          <div className="h-[100dvh] w-full flex items-center justify-center bg-[#0c0b0a] text-stone-300 text-xs font-mono">
+            Yönetici erişimi doğrulanıyor...
+          </div>
+        }
+      >
+        <AdminPanelPage />
+      </Suspense>
+    ) : isArchRoute ? (
       <Suspense
         fallback={
           <div className="h-[100dvh] w-full flex items-center justify-center bg-[#f5f4f0] text-stone-800 text-xs font-mono">

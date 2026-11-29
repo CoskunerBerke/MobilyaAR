@@ -8,12 +8,10 @@ import {
   Check,
   Copy,
   Download,
-  HardDrive,
   Loader2,
   Plus,
   QrCode,
   Search,
-  Server,
   Sparkles,
   Trash2,
   Upload,
@@ -24,13 +22,10 @@ import { buildShareUrl, getPublicOrigin } from './lib/server';
 import { convertCadFileToGlb } from './lib/cadImport';
 import type { DemoStudioPresetId } from './lib/demoRooms';
 import {
-  RUNPOD_GPU_TIERS,
   getMembershipState,
   recordGeneratedProduct3D,
-  update3DEngineCredentials,
   type ActiveAiEngine,
   type MembershipState,
-  type RunpodGpuTierId,
 } from './lib/membership';
 import {
   fetchProduct3DConfig,
@@ -46,7 +41,6 @@ import {
   loadLocalCustomCatalog,
   registerPreUploadedR2Product,
   saveProductToCloudStorage,
-  saveStoragePin,
   type CloudStorageConfig,
 } from './lib/storageClient';
 import { ProductPage } from './components/ProductPage';
@@ -218,7 +212,6 @@ export function App() {
 
   const [qrFor, setQrFor] = useState<Product | null>(null);
   const [qrMode, setQrMode] = useState<'ar' | 'planner'>('ar');
-  const [showServer, setShowServer] = useState(false);
   const [showBuilder, setShowBuilder] = useState(false);
   const [builderTab, setBuilderTab] = useState<'ai' | 'cad'>('ai');
   const [filterTab, setFilterTab] = useState<
@@ -252,15 +245,6 @@ export function App() {
     maxDirectUploadMb: 3.5,
   });
   const [cfgAdminPin, setCfgAdminPin] = useState<string>(() => getSavedStoragePin());
-  const [cfgFalKey, setCfgFalKey] = useState(() => getMembershipState().falApiKey);
-  const [cfgRpEp, setCfgRpEp] = useState(() => getMembershipState().runpod3dEndpointId);
-  const [cfgRpKey, setCfgRpKey] = useState(() => getMembershipState().runpodApiKey);
-  const [cfgRpTier, setCfgRpTier] = useState<RunpodGpuTierId>(
-    () => getMembershipState().runpodGpuTier
-  );
-  const [cfgEngine, setCfgEngine] = useState<ActiveAiEngine>(
-    () => getMembershipState().preferredAiEngine
-  );
 
   // CAD & AI 3B Ürün Oluşturucu
   const [cadFile, setCadFile] = useState<File | null>(null);
@@ -358,14 +342,11 @@ export function App() {
   useEffect(() => {
     const st = getMembershipState();
     setMemberState(st);
-    setCfgFalKey(st.falApiKey);
-    setCfgRpEp(st.runpod3dEndpointId);
-    setCfgRpKey(st.runpodApiKey);
-    setCfgRpTier(st.runpodGpuTier);
-    setCfgEngine(st.preferredAiEngine);
+    setAiEngineChoice(st.preferredAiEngine);
+    setCfgAdminPin(getSavedStoragePin());
     fetchProduct3DConfig().then(setServer3dCfg);
     fetchStorageConfig().then(setStorageCfg);
-  }, [showServer, showBuilder]);
+  }, [showBuilder]);
 
   useEffect(() => {
     if (resolvingCloudLink) return;
@@ -470,7 +451,7 @@ export function App() {
         } catch (regErr) {
           finalProduct.cloudStored = true;
           setGenMsg(
-            `2K PBR model R2'ye kaydedildi ancak katalog kaydı uyarısı: ${
+            `3B model buluta kaydedildi ancak katalog kaydı uyarısı: ${
               regErr instanceof Error ? regErr.message : 'Bilinmeyen hata'
             }`
           );
@@ -789,19 +770,6 @@ export function App() {
             <Sparkles className="w-3.5 h-3.5" />
             <span>Mimari Stüdyo</span>
           </a>
-
-          <button
-            type="button"
-            onClick={() => setShowServer(true)}
-            className="relative p-2 border border-white/15 hover:border-white/40 bg-white/5 text-stone-400 hover:text-white transition shrink-0"
-            aria-label="Motor ve Depo Ayarları"
-            title={falReady || runpod3dReady ? '3B Motoru Aktif' : '3B Motor Ayarları'}
-          >
-            <Server className="w-3.5 h-3.5" />
-            {(falReady || runpod3dReady) && (
-              <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-emerald-400" />
-            )}
-          </button>
         </div>
       </header>
 
@@ -1995,29 +1963,6 @@ export function App() {
             </div>
 
             <div className="space-y-3">
-              <div className="flex items-center justify-between gap-2 px-3 py-2 bg-stone-900 border border-stone-800 text-[11px]">
-                <span className="flex items-center gap-1.5 text-stone-300">
-                  <HardDrive className="w-3.5 h-3.5 text-[#c9a277] shrink-0" />
-                  <span>
-                    {storageCfg.configured
-                      ? `Kalıcı Kayıt Aktif · ${storageCfg.providerLabel}`
-                      : 'Kalıcı Depo Bağlı Değil (Oturum İçi Önizleme)'}
-                  </span>
-                </span>
-                {!storageCfg.configured && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowBuilder(false);
-                      setShowServer(true);
-                    }}
-                    className="underline text-[#e0c09a] font-semibold shrink-0"
-                  >
-                    Bağla
-                  </button>
-                )}
-              </div>
-
               <div>
                 <label className="block text-xs font-semibold text-stone-300 mb-1">Ürün Adı</label>
                 <input
@@ -2081,21 +2026,6 @@ export function App() {
                 </>
               ) : (
                 <>
-                  <div>
-                    <label className="block text-[11px] text-stone-400 mb-1">
-                      3B Yapay Zekâ Motoru
-                    </label>
-                    <select
-                      value={aiEngineChoice}
-                      onChange={(e) => setAiEngineChoice(e.target.value as ActiveAiEngine)}
-                      className="w-full px-3 py-2 text-xs bg-stone-900 border border-stone-800 text-white"
-                    >
-                      <option value="runpod">RunPod Serverless · Hunyuan3D 2.1 Full PBR (2K · Önerilen)</option>
-                      <option value="trellis">fal.ai · TRELLIS Çok-Açılı</option>
-                      <option value="hunyuan">fal.ai · Hunyuan3D v2 PBR</option>
-                    </select>
-                  </div>
-
                   <div className="grid grid-cols-3 gap-2">
                     <div>
                       <label className="block text-[11px] text-stone-400 mb-1">En (cm)</label>
@@ -2163,22 +2093,11 @@ export function App() {
                   </div>
 
                   {!selectedAiReady && (
-                    <div className="text-[11px] text-amber-300 bg-amber-950/50 border border-amber-800/70 p-2.5 space-y-1.5">
+                    <div className="text-[11px] text-amber-300 bg-amber-950/50 border border-amber-800/70 p-2.5">
                       <p>
-                        {aiEngineChoice === 'runpod'
-                          ? 'RunPod Serverless bağlantısı yapılandırılmamış.'
-                          : 'fal.ai API anahtarı henüz girilmemiş.'}
+                        Fotoğraftan 3B üretim motoru şu anda bakımda. Bu sırada CAD (.GLB / .OBJ)
+                        sekmesinden anında 1:1 AR ürün yükleyebilirsiniz.
                       </p>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowBuilder(false);
-                          setShowServer(true);
-                        }}
-                        className="underline font-bold text-white"
-                      >
-                        Motor Ayarlarını Aç →
-                      </button>
                     </div>
                   )}
 
@@ -2210,201 +2129,6 @@ export function App() {
                 </a>
               )}
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* Yönetici 3B GPU Motoru Ayarları Modalı */}
-      {showServer && (
-        <div
-          className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"
-          onClick={() => setShowServer(false)}
-        >
-          <div
-            className="bg-white border border-stone-200 p-5 max-w-md w-full space-y-4 max-h-[90vh] overflow-y-auto shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-stone-200 pb-3">
-              <h3 className="font-display text-sm font-bold flex items-center gap-2 text-stone-950">
-                <Server className="w-4 h-4" /> 3B Üretim &amp; Kalıcı Depo Ayarları
-              </h3>
-              <button type="button" onClick={() => setShowServer(false)} aria-label="Kapat">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="space-y-2.5 border border-stone-950 p-3.5 bg-[#faf8f4]">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-stone-950 flex items-center gap-1.5">
-                  <HardDrive className="w-3.5 h-3.5" />
-                  <span>0) Kalıcı Dosya Deposu (GPU Kullanmaz)</span>
-                </span>
-                <span
-                  className={`text-[10px] font-mono font-bold px-2 py-0.5 border ${
-                    storageCfg.configured
-                      ? 'border-stone-950 bg-stone-950 text-white'
-                      : 'border-stone-300 bg-white text-stone-600'
-                  }`}
-                >
-                  {storageCfg.configured
-                    ? storageCfg.provider === 'r2'
-                      ? 'R2 Aktif'
-                      : 'Blob Aktif'
-                    : 'Bağlı Değil'}
-                </span>
-              </div>
-              <p className="text-[11px] text-stone-600 leading-relaxed">
-                Üretilen 3B model buraya <strong>yalnızca 1 kez</strong> kaydedilir. Tüm müşteriler
-                QR kodla doğrudan buradan indirip telefonun kendi AR özelliğiyle görüntüler; RunPod
-                hiç çalışmaz.
-              </p>
-              <div className="p-2.5 bg-white border border-stone-200 text-[10.5px] text-stone-700 space-y-1 font-mono leading-relaxed">
-                <p className="font-sans font-bold text-stone-950 text-[11px]">
-                  Vercel Ortam Değişkenleri (İkisinden Biri Yeterli):
-                </p>
-                <p className="text-stone-800">
-                  Cloudflare R2 (Önerilen): R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY,
-                  R2_BUCKET_NAME, R2_PUBLIC_URL
-                </p>
-                <p className="text-stone-500">
-                  veya Vercel Blob (2 Tık): BLOB_READ_WRITE_TOKEN
-                </p>
-              </div>
-              {storageCfg.requiresPin && (
-                <div>
-                  <label className="block text-[11px] font-semibold text-stone-700 mb-1">
-                    Yönetici Depolama PIN Kodu (STORAGE_ADMIN_PIN)
-                  </label>
-                  <input
-                    type="password"
-                    value={cfgAdminPin}
-                    onChange={(e) => setCfgAdminPin(e.target.value)}
-                    placeholder="Yükleme ve silme için yönetici PIN"
-                    className="w-full px-3 py-2 bg-white border border-stone-300 text-xs font-mono"
-                  />
-                </div>
-              )}
-            </div>
-
-            <div className="space-y-3 border border-stone-950 p-3.5 bg-[#faf8f4]">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-stone-950">
-                  1) RunPod Serverless Flex (Hunyuan3D 2.1 Full PBR · 2K)
-                </span>
-                <span
-                  className={`text-[10px] font-mono font-bold px-2 py-0.5 border ${
-                    runpod3dReady
-                      ? 'border-stone-950 bg-stone-950 text-white'
-                      : 'border-stone-300 bg-white text-stone-600'
-                  }`}
-                >
-                  {server3dCfg.runpod3dConfigured
-                    ? 'Vercel Env Aktif'
-                    : memberState.runpod3dEndpointId
-                    ? 'Bağlı'
-                    : 'Kapalı'}
-                </span>
-              </div>
-
-              <div className="p-2.5 bg-white border border-stone-200 text-[11px] text-stone-700 space-y-1 leading-relaxed">
-                <p className="font-bold text-stone-950">RunPod Endpoint İmajı &amp; Ölçek Ayarı:</p>
-                <p className="font-mono text-[10px] text-stone-700 break-all">
-                  ghcr.io/coskunerberke/mobilya-ar-worker:ar3d
-                </p>
-                <p className="font-mono text-[10px] text-stone-500">
-                  Active Workers: 0 · Max Workers: 2 · Idle Timeout: 5 sn · FlashBoot: Açık
-                </p>
-              </div>
-
-              <div className="space-y-2">
-                <div>
-                  <label className="block text-[11px] font-semibold text-stone-700 mb-1">
-                    RunPod GPU Sınıfı
-                  </label>
-                  <select
-                    value={cfgRpTier}
-                    onChange={(e) => setCfgRpTier(e.target.value as RunpodGpuTierId)}
-                    className="w-full px-3 py-2 bg-white border border-stone-300 text-xs"
-                  >
-                    {Object.values(RUNPOD_GPU_TIERS).map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.consoleName} ({t.cards})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <input
-                  value={cfgRpEp}
-                  onChange={(e) => setCfgRpEp(e.target.value)}
-                  placeholder="Endpoint ID (boşsa Vercel RUNPOD_ENDPOINT_ID kullanılır)"
-                  className="w-full px-3 py-2 bg-white border border-stone-300 text-xs font-mono"
-                />
-                <input
-                  type="password"
-                  value={cfgRpKey}
-                  onChange={(e) => setCfgRpKey(e.target.value)}
-                  placeholder="RUNPOD_API_KEY (rpa_...)"
-                  className="w-full px-3 py-2 bg-white border border-stone-300 text-xs font-mono"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-2.5 border border-stone-200 p-3.5 bg-[#faf8f4]">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-stone-950">2) Opsiyonel Harici API · fal.ai</span>
-                <span
-                  className={`text-[10px] font-mono font-bold px-2 py-0.5 border ${
-                    falReady
-                      ? 'border-stone-950 bg-stone-950 text-white'
-                      : 'border-stone-300 bg-white text-stone-600'
-                  }`}
-                >
-                  {server3dCfg.falConfigured ? 'Vercel Env Aktif' : memberState.falApiKey ? 'Bağlı' : 'Opsiyonel'}
-                </span>
-              </div>
-              <input
-                type="password"
-                value={cfgFalKey}
-                onChange={(e) => setCfgFalKey(e.target.value)}
-                placeholder="FAL_KEY (fal_...)"
-                className="w-full px-3 py-2 bg-white border border-stone-300 text-xs font-mono"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-semibold text-stone-700 mb-1">
-                Varsayılan Fotoğraftan 3B Motoru
-              </label>
-              <select
-                value={cfgEngine}
-                onChange={(e) => setCfgEngine(e.target.value as ActiveAiEngine)}
-                className="w-full px-3 py-2 bg-white border border-stone-300 text-xs"
-              >
-                <option value="runpod">RunPod Serverless · Hunyuan3D 2.1 Full PBR (2K)</option>
-                <option value="trellis">fal.ai · TRELLIS</option>
-                <option value="hunyuan">fal.ai · Hunyuan3D v2</option>
-              </select>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                saveStoragePin(cfgAdminPin);
-                const next = update3DEngineCredentials({
-                  falApiKey: cfgFalKey,
-                  runpod3dEndpointId: cfgRpEp,
-                  runpodApiKey: cfgRpKey,
-                  runpodGpuTier: cfgRpTier,
-                  preferredAiEngine: cfgEngine,
-                });
-                setMemberState(next);
-                setAiEngineChoice(next.preferredAiEngine);
-                setShowServer(false);
-              }}
-              className="w-full py-2.5 bg-stone-950 hover:bg-stone-800 text-white text-xs font-bold"
-            >
-              Ayarları Kaydet
-            </button>
           </div>
         </div>
       )}

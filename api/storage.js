@@ -226,7 +226,7 @@ export function presignR2PutUrl(r2, key, expiresSec = 600) {
   return `https://${r2.host}${canonicalUri}?${canonicalQuery}&X-Amz-Signature=${signature}`;
 }
 
-async function r2SignedFetch(r2, method, key, opts = {}) {
+export async function r2SignedFetch(r2, method, key, opts = {}) {
   const { amzDate, dateStamp } = getAmzTimestamps();
   const region = 'auto';
   const service = 's3';

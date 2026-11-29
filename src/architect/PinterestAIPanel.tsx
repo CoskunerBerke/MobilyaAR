@@ -8,7 +8,6 @@ import {
   Crop,
   Download,
   Image as ImageIcon,
-  KeyRound,
   Layers,
   Loader2,
   MousePointerClick,
@@ -39,7 +38,6 @@ import {
   isolatePinterestObject,
   resolvePinterestArchetype,
   sampleDominantHexFromDataUrl,
-  saveGeminiKey,
   verifyAndRefinePinterestRoom,
   type PinterestDetectedObject,
   type PinterestRoomStyle,
@@ -397,10 +395,7 @@ export const PinterestAIPanel: React.FC<Props> = ({
     imageModel: 'gemini-3.1-flash-image',
   });
   const [runpodReady, setRunpodReady] = useState(false);
-  const [geminiKey, setGeminiKey] = useState(() => getSavedGeminiKey());
-  const [showKeyBox, setShowKeyBox] = useState(false);
-  const [testingKey, setTestingKey] = useState(false);
-  const [keyTestResult, setKeyTestResult] = useState<string | null>(null);
+  const [geminiKey] = useState(() => getSavedGeminiKey());
 
   // Multi-photo cumulative Pinterest inspiration & material pool!
   const [photos, setPhotos] = useState<PinterestSourcePhoto[]>([]);
@@ -454,7 +449,6 @@ export const PinterestAIPanel: React.FC<Props> = ({
   const [batchRunning, setBatchRunning] = useState(false);
   const [heroUpgrading, setHeroUpgrading] = useState<{ done: number; total: number } | null>(null);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
-  const [geminiImageQuotaNote, setGeminiImageQuotaNote] = useState(false);
   const geminiImageQuotaBlockedRef = useRef(false);
 
   const getPhotoUrlForItem = (item: PoolDetectedItem): string | null =>
@@ -1857,8 +1851,7 @@ export const PinterestAIPanel: React.FC<Props> = ({
   const handleAnalyze = async () => {
     if (!photoDataUrl || !activePhoto) return;
     if (!hasGeminiAccess) {
-      setShowKeyBox(true);
-      onToast('Önce motor bağlantı anahtarını girin.');
+      onToast('Fotoğraftan 3B analiz servisi şu anda bakımda. Lütfen kısa süre sonra tekrar deneyin.');
       return;
     }
     const curPhoto = activePhoto;
@@ -2214,7 +2207,6 @@ export const PinterestAIPanel: React.FC<Props> = ({
           usedDirectCrop = true;
           if (isGeminiQuotaZeroError(errStr)) {
             geminiImageQuotaBlockedRef.current = true;
-            setGeminiImageQuotaNote(true);
           }
         }
       } else {
@@ -2229,7 +2221,7 @@ export const PinterestAIPanel: React.FC<Props> = ({
           cropPreviewUrl: croppedUrl,
           studioPreviewUrl: modelInputImage,
           usedDirectCrop,
-          progressText: 'RunPod 2K PBR 3B örüyor...',
+          progressText: 'Yüksek detaylı 3B model örülüyor...',
         },
       }));
 
@@ -2326,12 +2318,12 @@ export const PinterestAIPanel: React.FC<Props> = ({
           cropPreviewUrl: croppedUrl,
           studioPreviewUrl: modelInputImage,
           usedDirectCrop,
-          progressText: '2K PBR .GLB yükseltildi',
+          progressText: 'Yüksek detaylı 3B yükseltildi',
         },
       }));
-      onToast(`${item.nameTr} RunPod 2K PBR .GLB modeline yükseltildi!`);
+      onToast(`${item.nameTr} yüksek detaylı 3B modele yükseltildi!`);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'RunPod 3B üretim hatası';
+      const msg = err instanceof Error ? err.message : '3B model oluşturma hatası';
       setJobs((prev) => ({
         ...prev,
         [item.id]: { ...(prev[item.id] || { selected: true }), status: 'error', errorMsg: msg },
@@ -2382,7 +2374,7 @@ export const PinterestAIPanel: React.FC<Props> = ({
     let doneCount = 0;
     setHeroUpgrading({ done: 0, total: queue.length });
     setStatusBanner(
-      `RunPod RTX 4090 · ${queue.length} ana mobilya fotoğraftan birebir 3B (.GLB) olarak örülüyor...`
+      `${queue.length} ana mobilya fotoğraftan birebir 3B (.GLB) olarak örülüyor...`
     );
     try {
       const worker = async () => {
@@ -2427,8 +2419,7 @@ export const PinterestAIPanel: React.FC<Props> = ({
 
   const handlePhotorealRender = async () => {
     if (!hasGeminiAccess) {
-      setShowKeyBox(true);
-      onToast('Fotogerçekçi render için Google Gemini API anahtarı gerekli.');
+      onToast('Fotogerçekçi render servisi şu anda geçici olarak kullanılamıyor.');
       return;
     }
     const snap = onCaptureViewport();
@@ -2453,10 +2444,7 @@ export const PinterestAIPanel: React.FC<Props> = ({
     } catch (err) {
       const raw = err instanceof Error ? err.message : 'Render üretilemedi';
       if (isGeminiQuotaZeroError(raw)) {
-        setGeminiImageQuotaNote(true);
-        setRenderError(
-          'Google AI Studio Free Tier hesabında görsel üretim kotası 0 olarak sınırlıdır. Fotogerçekçi V-Ray Render için Google AI Studio Billing etkinleştirilmelidir.'
-        );
+        setRenderError('Fotogerçekçi render servisi şu anda yoğun. Lütfen kısa süre sonra tekrar deneyin.');
       } else {
         setRenderError(raw);
       }
@@ -2484,130 +2472,12 @@ export const PinterestAIPanel: React.FC<Props> = ({
           <p className="text-[11px] text-stone-200">Bilgisayardan veya Pinterest sekmesinden doğrudan sürükleyebilirsin</p>
         </div>
       )}
-      {/* Compact Engine Status & API Key Toggle */}
-      <div className="border border-stone-200 bg-[#faf9f6] px-3 py-2 space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <p className="font-semibold text-stone-950 truncate">Fotoğraftan 3B Oda &amp; Eşya</p>
-            <p className="text-[10px] font-mono text-stone-500 flex items-center gap-2 mt-0.5">
-              <span className={hasGeminiAccess ? 'text-emerald-700 font-semibold' : 'text-amber-700 font-semibold'}>
-                ● {hasGeminiAccess ? 'Motor Hazır' : 'Anahtar Gerekli'}
-              </span>
-              {runpodReady && <span className="text-emerald-700 font-semibold">● 2K PBR</span>}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setShowKeyBox((v) => !v)}
-            className={`px-2 py-1 border text-[10px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 transition ${
-              showKeyBox
-                ? 'border-stone-950 bg-stone-950 text-white'
-                : 'border-stone-300 hover:border-stone-950 bg-white text-stone-800'
-            }`}
-          >
-            <KeyRound className="w-3 h-3" />
-            <span>API</span>
-          </button>
-        </div>
-
-        {showKeyBox && (
-          <div className="pt-2 border-t border-stone-200 space-y-2">
-            <label className="block text-[10px] font-mono uppercase tracking-wider text-stone-500">
-              Gemini (AIza...) · Groq Ücretsiz (gsk_...) · OpenAI (sk-...)
-            </label>
-            <div className="flex items-center gap-1.5 min-w-0">
-              <input
-                type="password"
-                value={geminiKey}
-                onChange={(e) => {
-                  setGeminiKey(e.target.value);
-                  setKeyTestResult(null);
-                  geminiImageQuotaBlockedRef.current = false;
-                  setGeminiImageQuotaNote(false);
-                }}
-                placeholder="AIzaSy... / gsk_... / sk-..."
-                className="flex-1 min-w-0 w-full px-2 py-1.5 border border-stone-300 bg-white font-mono text-[11px]"
-              />
-              <button
-                type="button"
-                disabled={testingKey}
-                onClick={async () => {
-                  const clean = geminiKey.trim();
-                  saveGeminiKey(clean);
-                  if (!clean) {
-                    setKeyTestResult(null);
-                    onToast('Oturum anahtarı temizlendi.');
-                    return;
-                  }
-                  setTestingKey(true);
-                  setKeyTestResult('Test ediliyor...');
-                  try {
-                    if (clean.startsWith('gsk_')) {
-                      const r = await fetch('https://api.groq.com/openai/v1/models', {
-                        headers: { Authorization: `Bearer ${clean}` },
-                      });
-                      if (r.ok) {
-                        setKeyTestResult('✓ Groq Llama-4 Vision doğrulandı (Ücretsiz & 503 yok!)');
-                        onToast('Groq API anahtarı doğrulandı ve kaydedildi!');
-                      } else {
-                        const d = await r.json().catch(() => null);
-                        setKeyTestResult(`Hata: ${d?.error?.message || 'Groq anahtarı geçersiz'}`);
-                      }
-                    } else if (clean.startsWith('sk-or-')) {
-                      const r = await fetch('https://openrouter.ai/api/v1/auth/key', {
-                        headers: { Authorization: `Bearer ${clean}` },
-                      });
-                      if (r.ok) {
-                        setKeyTestResult('✓ OpenRouter Vision doğrulandı');
-                        onToast('OpenRouter API anahtarı doğrulandı!');
-                      } else {
-                        setKeyTestResult('Hata: OpenRouter anahtarı geçersiz');
-                      }
-                    } else if (clean.startsWith('sk-')) {
-                      const r = await fetch('https://api.openai.com/v1/models', {
-                        headers: { Authorization: `Bearer ${clean}` },
-                      });
-                      if (r.ok) {
-                        setKeyTestResult('✓ OpenAI Vision doğrulandı (GPT-4.1/4o hazır)');
-                        onToast('OpenAI API anahtarı doğrulandı ve kaydedildi!');
-                      } else {
-                        const d = await r.json().catch(() => null);
-                        setKeyTestResult(`Hata: ${d?.error?.message || 'OpenAI anahtarı geçersiz'}`);
-                      }
-                    } else {
-                      const r = await fetch(
-                        `https://generativelanguage.googleapis.com/v1beta/models?pageSize=5&key=${encodeURIComponent(clean)}`
-                      );
-                      if (r.ok) {
-                        setKeyTestResult('✓ Bağlantı doğrulandı (Vision AI hazır)');
-                        onToast('Gemini API anahtarı doğrulandı ve kaydedildi!');
-                      } else {
-                        const d = await r.json().catch(() => null);
-                        setKeyTestResult(`Hata: ${d?.error?.message || 'Anahtar geçersiz'}`);
-                      }
-                    }
-                  } catch {
-                    setKeyTestResult('Kaydedildi (doğrulama için Pinterest analizi deneyin).');
-                  } finally {
-                    setTestingKey(false);
-                  }
-                }}
-                className="shrink-0 px-2.5 py-1.5 bg-stone-950 text-white text-[11px] font-semibold whitespace-nowrap disabled:opacity-50"
-              >
-                {testingKey ? '...' : 'Kaydet & Test'}
-              </button>
-            </div>
-            {keyTestResult && (
-              <p
-                className={`text-[10px] font-mono break-words ${
-                  keyTestResult.startsWith('✓') ? 'text-emerald-700 font-semibold' : 'text-amber-700'
-                }`}
-              >
-                {keyTestResult}
-              </p>
-            )}
-          </div>
-        )}
+      {/* Sade Başlık — Tüm API / Motor ayarları IP kısıtlamalı /admin panelinde */}
+      <div className="border border-stone-200 bg-[#faf9f6] px-3 py-2">
+        <p className="font-semibold text-stone-950 truncate">Fotoğraftan 3B Oda &amp; Eşya</p>
+        <p className="text-[10px] text-stone-500 mt-0.5">
+          Oda fotoğrafı yükle, 3B sahne ve mobilyaları otomatik kur
+        </p>
       </div>
 
       {/* Clean 3-Tab Sub-Navigation once photo has items/materials (eliminates giant vertical scroll wall!) */}
@@ -3682,13 +3552,6 @@ export const PinterestAIPanel: React.FC<Props> = ({
         </div>
         );
       })()}
-
-      {geminiImageQuotaNote && (
-        <div className="border border-amber-300 bg-amber-50 p-2.5 text-[10px] text-amber-950 leading-relaxed">
-          Not: Google AI Studio Free Tier&apos;da görsel üretme kotası 0 olduğu için 2K PBR yükseltmeleri doğrudan sıkı kırpımla
-          RunPod&apos;a gider; Fotogerçekçi V-Ray Render için Google AI Studio Billing gerekir.
-        </div>
-      )}
 
       {/* Bonus: 1-Click V-Ray Style Photoreal Render Studio Launcher */}
       <div className="border border-stone-200 bg-[#faf9f6]">
