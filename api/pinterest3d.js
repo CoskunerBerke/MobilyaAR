@@ -19,8 +19,8 @@ const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 // Sequential fallback only if primary fails -> cuts latency >55% (14s vs 35s) & stays strictly <50s (<60s Vercel cap).
 const VISION_WAVES = [
   ['gemini-3.5-flash'],
-  ['gemini-3.7-flash', 'gemini-3.8-flash'],
-  ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'],
+  ['gemini-2.5-flash', 'gemini-3.8-flash'],
+  ['gemini-3.7-flash', 'gemini-2.5-pro'],
 ];
 const VISION_MODELS = VISION_WAVES.flat();
 const IMAGE_MODELS = [
@@ -103,17 +103,25 @@ async function discoverFallbackModels(apiKey, mode, alreadyTried) {
   }
 }
 
-async function callSingleGeminiModel(apiKey, model, body, timeoutMs = 42000, expectJson = false, disableThinkingCap = false) {
+async function callSingleGeminiModel(
+  apiKey,
+  model,
+  body,
+  timeoutMs = 42000,
+  expectJson = false,
+  disableThinkingCap = false,
+  validateParsed = null
+) {
   const url = `${GEMINI_BASE}/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
   let payload = body;
   if (/^gemma-/i.test(model) || /omni/i.test(model)) {
     const cfg = { ...(body.generationConfig || {}) };
     delete cfg.responseMimeType;
     delete cfg.thinkingConfig;
-    cfg.maxOutputTokens = Math.max(cfg.maxOutputTokens || 4096, 6144);
+    cfg.maxOutputTokens = Math.max(cfg.maxOutputTokens || 4096, 8192);
     payload = { ...body, generationConfig: cfg };
   } else if (expectJson && !disableThinkingCap && /^gemini-3/i.test(model)) {
-    // Cap Gemini 3.x reasoning latency (LOW keeps full spatial precision while responding in ~4-9s instead of 25-45s!)
+    // Cap Gemini 3.x reasoning latency (LOW keeps full spatial precision while responding in ~4-10s instead of 25-45s!)
     const cfg = { ...(body.generationConfig || {}) };
     if (!cfg.thinkingConfig) {
       cfg.thinkingConfig = { thinkingLevel: 'LOW' };
@@ -134,13 +142,16 @@ async function callSingleGeminiModel(apiKey, model, body, timeoutMs = 42000, exp
     /* raw error */
   }
   if (!resp.ok && resp.status === 400 && !disableThinkingCap && /thinking/i.test(text)) {
-    return callSingleGeminiModel(apiKey, model, body, timeoutMs, expectJson, true);
+    return callSingleGeminiModel(apiKey, model, body, timeoutMs, expectJson, true, validateParsed);
   }
   if (resp.ok && json) {
     const parts = json?.candidates?.[0]?.content?.parts || [];
     if (parts.length > 0) {
       if (expectJson) {
-        const parsed = parseJsonResponse(extractText(json));
+        let parsed = parseJsonResponse(extractText(json));
+        if (typeof validateParsed === 'function') {
+          parsed = validateParsed(parsed);
+        }
         return { model, json, parsed };
       }
       return { model, json };
@@ -152,18 +163,18 @@ async function callSingleGeminiModel(apiKey, model, body, timeoutMs = 42000, exp
   throw err;
 }
 
-async function callGeminiWithFallback(apiKey, models, body, mode = 'vision') {
+async function callGeminiWithFallback(apiKey, models, body, mode = 'vision', validateParsed = null) {
   const statusMap = [];
   const errors = [];
   const tried = new Set();
   const recordErr = (model, e) => {
     const isTimeout = e?.name === 'TimeoutError' || e?.name === 'AbortError' || /timeout|aborted/i.test(String(e?.message || ''));
-    const st = e?.status || (isTimeout ? 'TIMEOUT' : /JSON/i.test(String(e?.message || '')) ? 'JSON' : 'ERR');
+    const st = e?.status || (isTimeout ? 'TIMEOUT' : /JSON|EMPTY/i.test(String(e?.message || '')) ? 'EMPTY_JSON' : 'ERR');
     statusMap.push(`${model}:${st}`);
     errors.push(e?.message || String(e));
   };
 
-  // For Vision: race COMPLETELY SEPARATE serving pools in parallel waves -> beats 503 spikes & fits strictly <52s!
+  // For Vision: race COMPLETELY SEPARATE serving pools in parallel waves -> beats 503 spikes & rejects empty JSON!
   if (mode === 'vision') {
     for (const wave of VISION_WAVES) {
       const waveModels = wave.filter((m) => !tried.has(m));
@@ -176,8 +187,10 @@ async function callGeminiWithFallback(apiKey, models, body, mode = 'vision') {
               apiKey,
               m,
               body,
-              /3\.5-flash$/.test(m) ? 22000 : /flash-lite/.test(m) ? 14000 : 18000,
-              true
+              /3\.5-flash$/.test(m) ? 24000 : /2\.5-pro$/.test(m) ? 16000 : 18000,
+              true,
+              false,
+              validateParsed
             ).catch((e) => {
               recordErr(m, e);
               throw e;
@@ -196,11 +209,11 @@ async function callGeminiWithFallback(apiKey, models, body, mode = 'vision') {
     // One brief jittered retry wave if transient 503 high-demand spike hit every pool
     const had503 = statusMap.some((s) => s.endsWith(':503'));
     if (had503) {
-      await new Promise((r) => setTimeout(r, 1800));
+      await new Promise((r) => setTimeout(r, 1500));
       try {
         return await Promise.any(
-          ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemma-4-26b-a4b-it'].map((m) =>
-            callSingleGeminiModel(apiKey, m, body, /^gemma-/i.test(m) ? 26000 : 12000, true).catch((e) => {
+          ['gemini-2.5-flash', 'gemini-3.8-flash', 'gemini-3.5-flash'].map((m) =>
+            callSingleGeminiModel(apiKey, m, body, 14000, true, false, validateParsed).catch((e) => {
               recordErr(`${m}[retry]`, e);
               throw e;
             })
@@ -251,9 +264,81 @@ function extractInlineImage(json) {
 
 function extractText(json) {
   const parts = json?.candidates?.[0]?.content?.parts || [];
-  const visible = parts.filter((p) => !p.thought && typeof p.text === 'string');
-  const source = visible.length > 0 ? visible : parts;
+  const visible = parts.filter((p) => !p.thought && typeof p.text === 'string' && p.text.trim().length > 0);
+  const fallbackText = parts.filter((p) => typeof p.text === 'string' && p.text.trim().length > 0);
+  const source = visible.length > 0 ? visible : fallbackText;
   return source.map((p) => p.text || '').join('\n').trim();
+}
+
+/**
+ * Normalizes any Vision model JSON into strict { roomStyle, detectedObjects } format so minor
+ * field-name drifts (e.g. `objects`, `items`, `furniture`, `room_style`, or top-level array)
+ * NEVER silently degrade into 0 detected items!
+ */
+function normalizeAnalyzePayload(raw) {
+  const unwrapped =
+    raw && typeof raw === 'object' && !Array.isArray(raw) && raw.data && typeof raw.data === 'object'
+      ? raw.data
+      : raw && typeof raw === 'object' && !Array.isArray(raw) && raw.result && typeof raw.result === 'object'
+      ? raw.result
+      : raw;
+
+  const rawList = Array.isArray(unwrapped)
+    ? unwrapped
+    : Array.isArray(unwrapped?.detectedObjects)
+    ? unwrapped.detectedObjects
+    : Array.isArray(unwrapped?.detected_objects)
+    ? unwrapped.detected_objects
+    : Array.isArray(unwrapped?.objects)
+    ? unwrapped.objects
+    : Array.isArray(unwrapped?.items)
+    ? unwrapped.items
+    : Array.isArray(unwrapped?.furniture)
+    ? unwrapped.furniture
+    : [];
+
+  const roomStyle =
+    (unwrapped && !Array.isArray(unwrapped)
+      ? unwrapped.roomStyle || unwrapped.room_style || unwrapped.style || null
+      : null) || null;
+
+  const detectedObjects = rawList
+    .filter((o) => o && typeof o === 'object')
+    .map((o, idx) => {
+      const boxRaw = Array.isArray(o.box2d)
+        ? o.box2d
+        : Array.isArray(o.bbox)
+        ? o.bbox
+        : Array.isArray(o.box)
+        ? o.box
+        : [220, 200, 820, 800];
+      const box2d =
+        boxRaw.length === 4 && boxRaw.every((n) => typeof n === 'number' && Number.isFinite(n))
+          ? boxRaw
+          : [220, 200, 820, 800];
+      return {
+        ...o,
+        id: String(o.id || `item-${idx + 1}`),
+        nameTr: String(o.nameTr || o.name || o.title || o.label || `Mobilya ${idx + 1}`),
+        category: String(o.category || 'Mobilya'),
+        box2d,
+        widthCm: Number(o.widthCm || o.width_cm || 120) || 120,
+        depthCm: Number(o.depthCm || o.depth_cm || 70) || 70,
+        heightCm: Number(o.heightCm || o.height_cm || 80) || 80,
+        mountMode: o.mountMode || o.mount_mode || 'floor',
+        suggestedWall: o.suggestedWall || o.suggested_wall || 'north',
+        floorLevel: o.floorLevel === 1 ? 1 : 0,
+        elevationCm: Number.isFinite(Number(o.elevationCm ?? o.elevation_cm)) ? Number(o.elevationCm ?? o.elevation_cm) : 0,
+        anchorToId: String(o.anchorToId || o.anchor_to_id || ''),
+        relation: o.relation || 'none',
+        relativeX: Number.isFinite(Number(o.relativeX ?? o.relative_x)) ? Number(o.relativeX ?? o.relative_x) : 0,
+        relativeZ: Number.isFinite(Number(o.relativeZ ?? o.relative_z)) ? Number(o.relativeZ ?? o.relative_z) : 0,
+        facingDeg: Number.isFinite(Number(o.facingDeg ?? o.facing_deg)) ? Number(o.facingDeg ?? o.facing_deg) : 0,
+        visualDescriptionEn: String(o.visualDescriptionEn || o.description || o.nameTr || 'modern furniture'),
+      };
+    });
+
+  return { roomStyle, detectedObjects };
 }
 
 function parseJsonResponse(rawText) {
@@ -337,11 +422,11 @@ async function callOpenAICompatibleVision({ endpoint, apiKey, models, prompt, im
   throw new Error(`${label} Vision başarısız: ${errs.join(', ')}`);
 }
 
-async function runMultiProviderVision({ keys, prompt, imageDataUrls, geminiBody }) {
+async function runMultiProviderVision({ keys, prompt, imageDataUrls, geminiBody, validateParsed = null }) {
   const runners = {};
   if (keys.gemini) {
     runners.gemini = async () => {
-      const win = await callGeminiWithFallback(keys.gemini, VISION_MODELS, geminiBody, 'vision');
+      const win = await callGeminiWithFallback(keys.gemini, VISION_MODELS, geminiBody, 'vision', validateParsed);
       return { model: win.model, parsed: win.parsed || parseJsonResponse(extractText(win.json)) };
     };
   }
@@ -380,20 +465,28 @@ async function runMultiProviderVision({ keys, prompt, imageDataUrls, geminiBody 
       });
   }
 
+  const runChecked = async (fn) => {
+    const out = await fn();
+    if (typeof validateParsed === 'function') {
+      out.parsed = validateParsed(out.parsed);
+    }
+    return out;
+  };
+
   // If user explicitly pasted a specific provider key in the UI box, try it first!
   if (keys.preferred && runners[keys.preferred]) {
     try {
-      return await runners[keys.preferred]();
+      return await runChecked(runners[keys.preferred]);
     } catch (prefErr) {
       const others = Object.entries(runners)
         .filter(([name]) => name !== keys.preferred)
-        .map(([, fn]) => fn());
+        .map(([, fn]) => runChecked(fn));
       if (others.length === 0) throw prefErr;
       return await Promise.any(others);
     }
   }
 
-  const all = Object.values(runners).map((fn) => fn());
+  const all = Object.values(runners).map((fn) => runChecked(fn));
   if (all.length === 0) {
     throw new Error('Vision API anahtarı eksik (GEMINI_API_KEY, GROQ_API_KEY, OPENAI_API_KEY veya OPENROUTER_API_KEY).');
   }
@@ -668,30 +761,80 @@ RULES (Output ONLY compact valid JSON immediately, NO prose, NO markdown):
 - If the room is a 2-story loft/mezzanine: set hasMezzanine=true, suggestedCeilingCm=410, tag EVERY upstairs object with floorLevel=1 and EVERY downstairs object with floorLevel=0!
 - box2d: integers 0..1000 [ymin, xmin, ymax, xmax] tightly enclosing the item.`;
 
-      const { model: modelUsed, parsed } = await runMultiProviderVision({
-        keys,
-        prompt,
-        imageDataUrls: [imageDataUrl],
-        geminiBody: {
-          contents: [
-            {
-              role: 'user',
-              parts: [{ text: prompt }, { inlineData: { mimeType: img.mimeType, data: img.data } }],
+      const validateAnalyze = (rawParsed) => {
+        const norm = normalizeAnalyzePayload(rawParsed);
+        // Reject empty / wrong-schema responses so fallback waves automatically fire instead of returning 0 items!
+        if (norm.detectedObjects.length === 0) {
+          throw new Error('EMPTY_JSON: Model 0 parça döndürdü, yedek modele geçiliyor.');
+        }
+        return norm;
+      };
+
+      let modelUsed = VISION_MODELS[0];
+      let normalized = { roomStyle: null, detectedObjects: [] };
+      try {
+        const out = await runMultiProviderVision({
+          keys,
+          prompt,
+          imageDataUrls: [imageDataUrl],
+          validateParsed: validateAnalyze,
+          geminiBody: {
+            contents: [
+              {
+                role: 'user',
+                parts: [{ text: prompt }, { inlineData: { mimeType: img.mimeType, data: img.data } }],
+              },
+            ],
+            generationConfig: {
+              temperature: 0.15,
+              maxOutputTokens: 8192,
+              responseMimeType: 'application/json',
             },
-          ],
-          generationConfig: {
-            temperature: 0.15,
-            maxOutputTokens: 6144,
-            responseMimeType: 'application/json',
           },
-        },
-      });
+        });
+        modelUsed = out.model;
+        normalized = normalizeAnalyzePayload(out.parsed);
+      } catch (primaryErr) {
+        // Guaranteed last-resort rescue pass on GA gemini-2.5-flash with concise schema so real rooms NEVER fail or return 0 items!
+        if (!keys.gemini) throw primaryErr;
+        const rescuePrompt = `Analyze this interior room photo for a ${roomWidthM}x${roomDepthM}m room. Return ONLY valid JSON with:
+{
+  "roomStyle": { "styleNameTr": "string", "summaryTr": "string", "wallColorHex": "#RRGGBB", "accentWallColorHex": "#RRGGBB", "accentWall": "north", "wallPattern": "smooth"|"slats"|"boiserie"|"stone"|"concrete"|"marble", "floorMaterial": "plank_oak"|"herringbone_oak"|"plank_walnut"|"marble"|"microcement"|"travertine", "floorTintHex": "#RRGGBB", "curtainColorHex": "#RRGGBB", "curtainStyle": "none"|"sheer_and_drape"|"sheer_only", "suggestedSunHour": 14, "suggestedCeilingCm": 285, "hasVisibleWindow": true, "primaryWindowWall": "west", "windowWalls": ["west"], "windowSillHeightCm": 15, "windowFrameColorHex": "#232325", "windowHasDeepSill": false, "hasCeilingLedCove": false, "hasMezzanine": false },
+  "detectedObjects": [
+    { "id": "slug", "nameTr": "Turkish name", "category": "Kanepe"|"Sehpa"|"Masa"|"Sandalye"|"Yatak"|"Depolama"|"Kitaplık"|"Mutfak"|"Banyo"|"Aydınlatma"|"Halı"|"Dekor", "parametricKind": ${VALID_ARCHETYPES}, "primaryColorHex": "#RRGGBB", "accentColorHex": "#RRGGBB", "box2d": [ymin,xmin,ymax,xmax], "widthCm": 160, "depthCm": 80, "heightCm": 80, "mountMode": "floor"|"wall"|"ceiling"|"rug", "suggestedWall": "north"|"south"|"west"|"east"|"center", "floorLevel": 0, "elevationCm": 0, "anchorToId": "", "relation": "none", "relativeX": 0, "relativeZ": 0, "facingDeg": 0, "visualDescriptionEn": "short visual description" }
+  ]
+}
+Detect EVERY visible furniture piece, sofa, table, lamp, pillow, rug, cabinet, plant, and decor (6 to 16 items).`;
+        const rescue = await callSingleGeminiModel(
+          keys.gemini,
+          'gemini-2.5-flash',
+          {
+            contents: [
+              {
+                role: 'user',
+                parts: [{ text: rescuePrompt }, { inlineData: { mimeType: img.mimeType, data: img.data } }],
+              },
+            ],
+            generationConfig: {
+              temperature: 0.2,
+              maxOutputTokens: 8192,
+              responseMimeType: 'application/json',
+            },
+          },
+          18000,
+          true,
+          true,
+          validateAnalyze
+        );
+        modelUsed = `${rescue.model}[rescue]`;
+        normalized = normalizeAnalyzePayload(rescue.parsed);
+      }
 
       return res.status(200).json({
         ok: true,
         model: modelUsed,
-        roomStyle: parsed.roomStyle || null,
-        detectedObjects: Array.isArray(parsed.detectedObjects) ? parsed.detectedObjects : [],
+        roomStyle: normalized.roomStyle || null,
+        detectedObjects: normalized.detectedObjects,
       });
     }
 

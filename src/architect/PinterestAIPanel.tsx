@@ -171,6 +171,8 @@ function buildMaterialEntriesFromStyle(
 interface Props {
   project: ArchRoomProject;
   activeTargetRoomId?: string;
+  /** Incremented whenever the user clicks "Tümünü Sil & Baştan Başla" so stale detected items/photos never linger */
+  resetSignal?: number;
   onTargetRoomChange?: (roomId: string) => void;
   onQuickCreateRoom?: (kind: RoomKind) => string | undefined;
   onApplySingleMaterial?: (mat: PinterestMaterialEntry, targetRoomId?: string) => void;
@@ -398,6 +400,7 @@ const WALL_ANCHORABLE_FLOOR_KINDS = new Set<ParametricFurnitureKind>([
 export const PinterestAIPanel: React.FC<Props> = ({
   project,
   activeTargetRoomId,
+  resetSignal = 0,
   onTargetRoomChange,
   onQuickCreateRoom,
   onApplySingleMaterial,
@@ -444,6 +447,26 @@ export const PinterestAIPanel: React.FC<Props> = ({
   const [showQuickRoomPicker, setShowQuickRoomPicker] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [refining, setRefining] = useState(false);
+  const lastResetSignalRef = useRef<number>(resetSignal);
+  useEffect(() => {
+    if (resetSignal > 0 && resetSignal !== lastResetSignalRef.current) {
+      lastResetSignalRef.current = resetSignal;
+      setPhotos([]);
+      setActivePhotoId(null);
+      setDetected([]);
+      setMaterialPool([]);
+      setJobs({});
+      setPoolFilter('all');
+      setUserFocusPrompt('');
+      setQaResult(null);
+      bestQaRef.current = null;
+      setDrawMode('off');
+      setDraftBox(null);
+      setStatusBanner(null);
+      setPanelTab('setup');
+      nextPhotoNumRef.current = 1;
+    }
+  }, [resetSignal]);
   // Default FALSE: first scan & show EVERY detected item in the interactive "Hangilerini Odaya Ekleyeyim?" checklist so user chooses exactly what to include/exclude!
   const [autoPopulateOnAnalyze, setAutoPopulateOnAnalyze] = useState(false);
   const [applyRoomStyleOnBuild, setApplyRoomStyleOnBuild] = useState(true);
@@ -1846,8 +1869,17 @@ export const PinterestAIPanel: React.FC<Props> = ({
         analyzed: false,
       };
       const hadExisting = photos.length > 0;
+      if (!hadExisting) {
+        // Guarantee ZERO stale ghost items from an earlier cleared session!
+        setDetected([]);
+        setMaterialPool([]);
+        setJobs({});
+        setPoolFilter('all');
+      }
       setPhotos((prev) => [...prev, newPhoto]);
       setActivePhotoId(newPhoto.id);
+      setUserFocusPrompt('');
+      setPanelTab('setup');
       if (hadExisting) {
         onToast(`Foto ${photoIdx} eklendi — yeni oda olarak kurmak için "+ Yeni Oda Ekle" kullanabilirsin.`);
       }
@@ -1927,7 +1959,7 @@ export const PinterestAIPanel: React.FC<Props> = ({
     setDrawMode('off');
     setStatusBanner(`Foto ${curPhoto.index} taranıyor — tüm eşya ve detaylar çıkarılıyor (${tRoom.name})...`);
     try {
-      const res = await analyzePinterestRoom({
+      let res = await analyzePinterestRoom({
         imageDataUrl: curPhoto.dataUrl,
         roomWidthM: tRoom.w,
         roomDepthM: tRoom.d,
@@ -1935,6 +1967,19 @@ export const PinterestAIPanel: React.FC<Props> = ({
         userPrompt: userFocusPrompt,
         geminiKey,
       });
+
+      // Automatic safety retry if first pass returned 0 objects (e.g. stale filter or transient Vision empty response)
+      if (!Array.isArray(res.detectedObjects) || res.detectedObjects.length === 0) {
+        setStatusBanner(`Foto ${curPhoto.index} derinlemesine yeniden taranıyor (${tRoom.name})...`);
+        res = await analyzePinterestRoom({
+          imageDataUrl: curPhoto.dataUrl,
+          roomWidthM: tRoom.w,
+          roomDepthM: tRoom.d,
+          roomCeilingM: project.ceilingM,
+          userPrompt: '',
+          geminiKey,
+        });
+      }
 
       // Filter out curtains/windows emitted as fake wall_art when roomStyle already builds real 3D curtains
       const hasArchitecturalCurtains =
@@ -1963,12 +2008,17 @@ export const PinterestAIPanel: React.FC<Props> = ({
         ? buildMaterialEntriesFromStyle(curPhoto.id, `Foto ${curPhoto.index}`, res.roomStyle)
         : [];
 
+      const validPhotoIds = new Set(photos.map((p) => p.id));
+      validPhotoIds.add(curPhoto.id);
       setPhotos((prev) =>
         prev.map((p) => (p.id === curPhoto.id ? { ...p, style: res.roomStyle, analyzed: true } : p))
       );
-      setDetected((prev) => [...prev.filter((d) => d.sourcePhotoId !== curPhoto.id), ...taggedObjects]);
+      setDetected((prev) => [
+        ...prev.filter((d) => d.sourcePhotoId !== curPhoto.id && (!d.sourcePhotoId || validPhotoIds.has(d.sourcePhotoId))),
+        ...taggedObjects,
+      ]);
       setMaterialPool((prev) => [
-        ...prev.filter((m) => m.sourcePhotoId !== curPhoto.id),
+        ...prev.filter((m) => m.sourcePhotoId !== curPhoto.id && (!m.sourcePhotoId || validPhotoIds.has(m.sourcePhotoId))),
         ...extractedMaterials,
       ]);
       setJobs((prev) => {
@@ -1996,6 +2046,12 @@ export const PinterestAIPanel: React.FC<Props> = ({
           roomName: tRoom.name,
           itemCount: taggedObjects.length,
         });
+      } else if (taggedObjects.length === 0) {
+        setStatusBanner(
+          `Foto ${curPhoto.index} için eşya ayrıştırılamadı (yapay zekâ yoğunluğu) — tekrar deneyin veya "+ Çiz" ile manuel seçin.`
+        );
+        setPanelTab('setup');
+        onToast('Eşya ayrıştırılamadı — lütfen tekrar tarayın.');
       } else {
         setStatusBanner(
           `Foto ${curPhoto.index} içinde ${taggedObjects.length} parça bulundu — hangilerini odaya ekleyeyim? İstemediklerinin tikini kaldırıp ekle.`
@@ -3506,23 +3562,35 @@ export const PinterestAIPanel: React.FC<Props> = ({
               </label>
             )}
 
-            <button
-              type="button"
-              disabled={batchRunning || refining || visibleSelectedCount === 0}
-              onClick={handleRebuildSelectedInstant}
-              className="w-full py-2.5 bg-stone-950 hover:bg-stone-800 disabled:opacity-45 text-white text-[11px] font-bold flex items-center justify-center gap-1.5 transition"
-            >
-              {batchRunning || refining ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Layers className="w-3.5 h-3.5" />
-              )}
-              <span>
-                {refining
-                  ? 'Seçili Parçalar Hizalanıyor...'
-                  : `Seçili ${visibleSelectedCount}/${visibleDetected.length} Parçayı ${getTargetRoomRect().name} İçine Ekle`}
-              </span>
-            </button>
+            {visibleDetected.length === 0 ? (
+              <button
+                type="button"
+                disabled={analyzing || refining}
+                onClick={() => void handleAnalyze()}
+                className="w-full py-2.5 bg-stone-950 hover:bg-stone-800 disabled:opacity-50 text-white text-[11px] font-bold flex items-center justify-center gap-1.5 transition"
+              >
+                {analyzing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+                <span>{analyzing ? 'Fotoğraf Tekrar Taranıyor...' : 'Fotoğrafı Tekrar Tara'}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={batchRunning || refining || visibleSelectedCount === 0}
+                onClick={handleRebuildSelectedInstant}
+                className="w-full py-2.5 bg-stone-950 hover:bg-stone-800 disabled:opacity-45 text-white text-[11px] font-bold flex items-center justify-center gap-1.5 transition"
+              >
+                {batchRunning || refining ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Layers className="w-3.5 h-3.5" />
+                )}
+                <span>
+                  {refining
+                    ? 'Seçili Parçalar Hizalanıyor...'
+                    : `Seçili ${visibleSelectedCount}/${visibleDetected.length} Parçayı ${getTargetRoomRect().name} İçine Ekle`}
+                </span>
+              </button>
+            )}
           </div>
 
           {/* Filter Strip when 2+ Pinterest photos are loaded sequentially */}

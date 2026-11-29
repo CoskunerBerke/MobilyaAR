@@ -269,6 +269,7 @@ export const ArchitecturalStudioPage: React.FC = () => {
   const [measureMode, setMeasureMode] = useState<boolean>(false);
   const [measureCount, setMeasureCount] = useState<number>(0);
   const [stylePanelOpen, setStylePanelOpen] = useState<boolean>(true);
+  const [pinterestResetSignal, setPinterestResetSignal] = useState<number>(0);
 
   const setProject = useCallback((action: React.SetStateAction<ArchRoomProject>) => {
     const prev = projectRef.current;
@@ -1109,6 +1110,7 @@ export const ArchitecturalStudioPage: React.FC = () => {
     setVrayReadyHint(null);
     setRoomBarAddOpen(false);
     setRoomBarResetOpen(false);
+    setPinterestResetSignal((n) => n + 1);
     setTimeout(() => viewportRef.current?.resetCamera(cameraMode === 'plan' ? 'plan' : 'free'), 90);
     showToast('Tüm odalar silindi — sıfırdan boş oda açıldı.', { undoable: true });
   }, [project, activeRoomId, cameraMode, showToast]);
@@ -3467,6 +3469,7 @@ export const ArchitecturalStudioPage: React.FC = () => {
       <PinterestAIPanel
         project={project}
         activeTargetRoomId={activeRoomId}
+        resetSignal={pinterestResetSignal}
         onTargetRoomChange={(rid) => selectActiveRoom(rid, 'eye')}
         onQuickCreateRoom={(kind) => {
           const parentId = activeRoomId && activeRoomId !== 'main' ? 'main' : 'main';
