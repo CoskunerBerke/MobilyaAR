@@ -2870,32 +2870,56 @@ export function buildParametricObject3D(
       }
     }
   } else if (obj.parametricKind === 'throw_pillow') {
-    // Plump 3D Decorative Throw Pillow / Cushion with optional woven stripes
-    const pilMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(primaryHex || '#d9d3c7'), roughness: 0.94 });
-    const stripeMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(accentHex || '#32455c'), roughness: 0.92 });
-    const geo = new THREE.SphereGeometry(0.5, 22, 16);
+    // Realistic Tailored Rounded-Square 3D Decorative Throw Pillow / Cushion with flush vertical stripes
+    const pilMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(primaryHex || '#e5dfd4'), roughness: 0.94 });
+    const stripeMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(accentHex || '#2b3d52'), roughness: 0.92 });
+    const pw = Math.max(0.32, Math.min(0.62, W));
+    const ph = Math.max(0.32, Math.min(0.62, H));
+    const pd = Math.max(0.08, Math.min(0.18, D * 0.65));
+    const rad = Math.min(pw, ph) * 0.14;
+    const hw = pw * 0.5 - rad;
+    const hh = ph * 0.5 - rad;
+    const pShape = new THREE.Shape();
+    pShape.moveTo(-hw, -hh - rad);
+    pShape.lineTo(hw, -hh - rad);
+    pShape.quadraticCurveTo(hw + rad, -hh - rad, hw + rad, -hh);
+    pShape.lineTo(hw + rad, hh);
+    pShape.quadraticCurveTo(hw + rad, hh + rad, hw, hh + rad);
+    pShape.lineTo(-hw, hh + rad);
+    pShape.quadraticCurveTo(-hw - rad, hh + rad, -hw - rad, hh);
+    pShape.lineTo(-hw - rad, -hh);
+    pShape.quadraticCurveTo(-hw - rad, -hh - rad, -hw, -hh - rad);
+    const pilGeo = new THREE.ExtrudeGeometry(pShape, {
+      depth: pd * 0.48,
+      bevelEnabled: true,
+      bevelThickness: pd * 0.28,
+      bevelSize: Math.min(pw, ph) * 0.045,
+      bevelSegments: 4,
+    });
+    pilGeo.center();
     disposables.push(() => {
       pilMat.dispose();
       stripeMat.dispose();
-      geo.dispose();
+      pilGeo.dispose();
     });
     const pWrap = new THREE.Group();
-    const body = new THREE.Mesh(geo, pilMat);
-    body.scale.set(W, H, Math.max(0.11, D));
+    const body = new THREE.Mesh(pilGeo, pilMat);
     body.castShadow = true;
     body.receiveShadow = true;
     pWrap.add(body);
-    // Add crisp subtle vertical stripe accents if accent differs clearly from primary
+    // Clean tailored vertical woven stripes hugging front face if accent color contrasts
     if (accentHex && accentHex.toLowerCase() !== (primaryHex || '').toLowerCase()) {
+      const faceZ = pd * 0.52 + 0.003;
       for (let s = -2; s <= 2; s++) {
-        const sx = s * (W * 0.15);
-        const st = new THREE.Mesh(new THREE.BoxGeometry(0.012, H * 0.78, Math.max(0.11, D) * 0.96), stripeMat);
-        disposables.push(() => st.geometry.dispose());
-        st.position.set(sx, 0, 0.005);
+        const sx = s * (pw * 0.16);
+        const stGeo = new THREE.BoxGeometry(0.011, ph * 0.84, 0.005);
+        disposables.push(() => stGeo.dispose());
+        const st = new THREE.Mesh(stGeo, stripeMat);
+        st.position.set(sx, 0, faceZ);
         pWrap.add(st);
       }
     }
-    pWrap.position.set(0, H * 0.48, 0);
+    pWrap.position.set(0, ph * 0.48, 0);
     pWrap.rotation.x = -0.18;
     grp.add(pWrap);
   } else if (obj.parametricKind === 'built_in_bookcase' || obj.parametricKind === 'upper_bookcase') {

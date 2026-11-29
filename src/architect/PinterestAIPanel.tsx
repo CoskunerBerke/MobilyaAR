@@ -3311,51 +3311,53 @@ export const PinterestAIPanel: React.FC<Props> = ({
         ]);
         return (
         <div className="space-y-2.5">
-          {/* Interactive Numbered Reference Photo right above checkboxes — click any box to toggle! */}
+          {/* Interactive Numbered Reference Photo right above checkboxes — shrink-wrapped so boxes align 1:1 on portrait & landscape photos! */}
           {photoDataUrl && (
-            <div className="relative border border-stone-300 bg-stone-100 overflow-hidden select-none">
-              <img
-                src={photoDataUrl}
-                alt="Tespit edilen parçalar"
-                className="w-full max-h-52 object-contain bg-stone-100 block mx-auto pointer-events-none"
-              />
-              {visibleDetected.map((item, idx) => {
-                const [ymin, xmin, ymax, xmax] = item.box2d;
-                const col = BOX_COLORS[idx % BOX_COLORS.length];
-                const isSel = Boolean(jobs[item.id]?.selected);
-                const isHov = hoveredId === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onMouseEnter={() => setHoveredId(item.id)}
-                    onMouseLeave={() => setHoveredId((c) => (c === item.id ? null : c))}
-                    onClick={() =>
-                      setJobs((prev) => {
-                        const cur = prev[item.id] || { status: 'idle', selected: false };
-                        return { ...prev, [item.id]: { ...cur, selected: !cur.selected } };
-                      })
-                    }
-                    title={`${idx + 1}. ${item.nameTr} — ${isSel ? 'Seçili (kaldırmak için tıkla)' : 'Seçili değil (eklemek için tıkla)'}`}
-                    style={{
-                      top: `${ymin / 10}%`,
-                      left: `${xmin / 10}%`,
-                      width: `${Math.max(3, (xmax - xmin) / 10)}%`,
-                      height: `${Math.max(3, (ymax - ymin) / 10)}%`,
-                      borderColor: col,
-                      opacity: isSel || isHov ? 1 : 0.35,
-                    }}
-                    className={`absolute border-2 transition ${isHov ? 'z-20 bg-white/15' : 'z-10'}`}
-                  >
-                    <span
-                      style={{ backgroundColor: col }}
-                      className="absolute -top-0.5 -left-0.5 px-1 py-0 text-[9px] font-mono font-bold text-white leading-tight"
+            <div className="border border-stone-300 bg-stone-100 flex justify-center overflow-hidden select-none p-1">
+              <div className="relative inline-block max-w-full">
+                <img
+                  src={photoDataUrl}
+                  alt="Tespit edilen parçalar"
+                  className="block max-h-56 w-auto max-w-full pointer-events-none"
+                />
+                {visibleDetected.map((item, idx) => {
+                  const [ymin, xmin, ymax, xmax] = item.box2d;
+                  const col = BOX_COLORS[idx % BOX_COLORS.length];
+                  const isSel = Boolean(jobs[item.id]?.selected);
+                  const isHov = hoveredId === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onMouseEnter={() => setHoveredId(item.id)}
+                      onMouseLeave={() => setHoveredId((c) => (c === item.id ? null : c))}
+                      onClick={() =>
+                        setJobs((prev) => {
+                          const cur = prev[item.id] || { status: 'idle', selected: false };
+                          return { ...prev, [item.id]: { ...cur, selected: !cur.selected } };
+                        })
+                      }
+                      title={`${idx + 1}. ${item.nameTr} — ${isSel ? 'Seçili (kaldırmak için tıkla)' : 'Seçili değil (eklemek için tıkla)'}`}
+                      style={{
+                        top: `${ymin / 10}%`,
+                        left: `${xmin / 10}%`,
+                        width: `${Math.max(3, (xmax - xmin) / 10)}%`,
+                        height: `${Math.max(3, (ymax - ymin) / 10)}%`,
+                        borderColor: col,
+                        opacity: isSel || isHov ? 1 : 0.35,
+                      }}
+                      className={`absolute border-2 transition ${isHov ? 'z-20 bg-white/15' : 'z-10'}`}
                     >
-                      {idx + 1}
-                    </span>
-                  </button>
-                );
-              })}
+                      <span
+                        style={{ backgroundColor: col }}
+                        className="absolute -top-0.5 -left-0.5 px-1 py-0 text-[9px] font-mono font-bold text-white leading-tight"
+                      >
+                        {idx + 1}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           )}
 

@@ -231,19 +231,19 @@ export function resolvePinterestArchetype(item: PinterestDetectedObject): Parame
   if (/kose.*koltuk|l.*koltuk|l-koltuk|kose.*kanepe|sectional|chaise.*sofa|corner.*sofa/.test(t)) return 'l_sofa';
   if (/sifonyer|cekmeceli.*dolap|chest.*of.*drawers|\bdresser\b/.test(t)) return 'dresser';
   if (/portmanto|vestiyer|askilik|coat.*rack|hall.*tree|entryway.*bench/.test(t)) return 'coat_rack';
-  if (/yemek.*bank|sedir|dining.*bench|\bbench\b/.test(t)) return 'dining_bench';
-  if (/duvar.*apli|\baplik\b|wall.*sconce|\bsconce\b/.test(t)) return 'wall_sconce';
-  if (/radyator|kalorifer|petek|radiator/.test(t)) return 'radiator';
   if (/kemer|oval.*kapi|kemerli.*nis|kemerli.*cerceve|arched.*niche|arched.*alcove|archway.*frame|reading.*nook.*arch/.test(t)) {
     return 'arched_niche';
   }
   if (/kirlent|yastik|minder.*yastik|throw.*pillow|accent.*pillow|decorative.*pillow|\bpillow\b|\bcushion\b/.test(t) && !/koltuk|kanepe|sedir|yatak|baza|bench|sofa|bed/.test(t)) {
     return 'throw_pillow';
   }
-  if (/sedir|okuma.*baza|pencere.*otur|minderli.*baza|dolapli.*sedir|window.*seat|reading.*bench|storage.*bench|banquette|built.*in.*bench/.test(t)) {
+  if (/sedir|okuma.*baza|pencere.*otur|minderli.*baza|dolapli.*sedir|window.*seat|reading.*bench|storage.*bench|banquette|built.*in.*bench|baza.*otur/.test(t)) {
     return 'window_seat_bench';
   }
   if (/ayakkabilik.*bank|antre.*bank|shoe.*bench/.test(t)) return 'shoe_bench';
+  if (/yemek.*bank|dining.*bench|\bbench\b/.test(t)) return 'dining_bench';
+  if (/duvar.*apli|\baplik\b|wall.*sconce|\bsconce\b/.test(t)) return 'wall_sconce';
+  if (/radyator|kalorifer|petek|radiator/.test(t)) return 'radiator';
   if (/ust.*kitaplik|kopru.*kitaplik|duvar.*kitaplik|upper.*bookcase|bridge.*bookcase|overhead.*bookcase/.test(t)) {
     return 'upper_bookcase';
   }
