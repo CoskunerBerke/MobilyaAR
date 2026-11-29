@@ -484,6 +484,16 @@ export function applyArchitecturalRelationships(
     'dresser',
     'coat_rack',
     'dining_bench',
+    'window_seat_bench',
+    'shoe_bench',
+    'built_in_bookcase',
+    'upper_bookcase',
+    'arched_niche',
+    'corner_wardrobe',
+    'bunk_bed',
+    'crib',
+    'hanging_chair',
+    'storage_basket',
     'wall_clock',
     'wall_sconce',
     'radiator',
@@ -531,6 +541,8 @@ export function applyArchitecturalRelationships(
       isTabletopBurner ||
       obj.parametricKind === 'table_lamp' ||
       obj.parametricKind === 'decorative_vase' ||
+      obj.parametricKind === 'throw_pillow' ||
+      obj.parametricKind === 'book_stack' ||
       obj.parametricKind === 'kitchen_appliance' ||
       obj.parametricKind === 'sink_faucet' ||
       src?.relation === 'on_top_of';
@@ -544,10 +556,16 @@ export function applyArchitecturalRelationships(
       sameFloor(explicitParent, obj)
         ? explicitParent
         : undefined;
-    // Kitchen appliances strongly prefer kitchen_counter / kitchen_island first!
+    // Kitchen appliances strongly prefer kitchen_counter / kitchen_island; throw pillows prefer benches, sofas & beds!
     const preferredKitchenParent =
       obj.parametricKind === 'kitchen_appliance'
         ? findNearestOfKinds(obj, new Set<ParametricFurnitureKind>(['kitchen_counter', 'kitchen_island']), 4.2)
+        : obj.parametricKind === 'throw_pillow'
+        ? findNearestOfKinds(
+            obj,
+            new Set<ParametricFurnitureKind>(['window_seat_bench', 'sofa', 'l_sofa', 'bed_frame', 'armchair', 'dining_bench']),
+            4.2
+          )
         : undefined;
     const parent = validExplicit || preferredKitchenParent || findNearestOfKinds(obj, LAMP_SURFACE_KINDS, 3.8);
     if (parent) {
@@ -556,7 +574,9 @@ export function applyArchitecturalRelationships(
       const prevLats = placedLatsPerSurface.get(parent.id) || [];
       const rx = Math.cos(parent.rot);
       const rz = -Math.sin(parent.rot);
-      // Preserve item's rough left-to-right spot along a wide counter/console, avoiding exact overlap with siblings!
+      const fx = Math.sin(parent.rot);
+      const fz = Math.cos(parent.rot);
+      // Preserve item's rough left-to-right spot along a wide counter/console/bench, avoiding exact overlap with siblings!
       const rawLat = (obj.x - parent.x) * rx + (obj.z - parent.z) * rz;
       const maxLat = Math.max(0.05, parent.widthM * 0.5 - obj.widthM * 0.5 - 0.08);
       let lat = Math.max(-maxLat, Math.min(maxLat, rawLat));
@@ -573,9 +593,26 @@ export function applyArchitecturalRelationships(
       }
       prevLats.push(lat);
       placedLatsPerSurface.set(parent.id, prevLats);
-      obj.x = Number((parent.x + rx * lat).toFixed(3));
-      obj.z = Number((parent.z + rz * lat).toFixed(3));
-      obj.y = Number((parent.y + parent.heightM).toFixed(3));
+
+      // Compute TRUE support top Y: seats/benches/beds support items on their cushion/mattress (NOT top of backrest/headboard!)
+      let surfaceOffsetY = parent.heightM;
+      let backInset = 0;
+      if (parent.parametricKind === 'window_seat_bench') {
+        const baseH = Math.min(0.46, Math.max(0.36, parent.heightM * 0.52));
+        const cushionH = Math.min(0.14, Math.max(0.09, parent.heightM * 0.14));
+        surfaceOffsetY = baseH + 0.025 + cushionH;
+        backInset = obj.parametricKind === 'throw_pillow' ? -parent.depthM * 0.24 : 0;
+      } else if (parent.parametricKind === 'sofa' || parent.parametricKind === 'l_sofa' || parent.parametricKind === 'armchair') {
+        surfaceOffsetY = Math.min(0.48, Math.max(0.38, parent.heightM * 0.48));
+        backInset = obj.parametricKind === 'throw_pillow' ? -parent.depthM * 0.22 : 0;
+      } else if (parent.parametricKind === 'bed_frame') {
+        surfaceOffsetY = Math.min(0.58, Math.max(0.44, parent.heightM * 0.48));
+        backInset = obj.parametricKind === 'throw_pillow' ? -parent.depthM * 0.26 : 0;
+      }
+
+      obj.x = Number((parent.x + rx * lat + fx * backInset).toFixed(3));
+      obj.z = Number((parent.z + rz * lat + fz * backInset).toFixed(3));
+      obj.y = Number((parent.y + surfaceOffsetY).toFixed(3));
       obj.rot = parent.rot;
       obj.lockedParentId = parent.id;
     }
