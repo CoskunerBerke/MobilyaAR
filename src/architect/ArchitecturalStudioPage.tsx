@@ -10,6 +10,7 @@ import {
   Camera,
   ChevronDown,
   ChevronRight,
+  Cloud,
   DoorOpen,
   Download,
   FileText,
@@ -22,6 +23,7 @@ import {
   Maximize2,
   Menu,
   Minimize2,
+  Palette,
   PanelLeftClose,
   PanelLeftOpen,
   PanelRightClose,
@@ -29,16 +31,19 @@ import {
   Pause,
   Play,
   Plus,
+  Redo2,
   RefreshCw,
   RotateCcw,
   RotateCw,
   Ruler,
   Save,
   Search,
+  Share2,
   Sofa,
   Sparkles,
   Sun,
   Trash2,
+  Undo2,
   Upload,
   User,
   Users,
@@ -85,6 +90,13 @@ import {
   updateRecordWithProject,
   type ClientProjectRecord,
 } from './clientProjects';
+import {
+  deleteCloudProjectRecord,
+  fetchCloudProjectList,
+  fetchCloudProjectRecord,
+  saveCloudProjectRecord,
+  type CloudProjectSummary,
+} from './cloudProjectsClient';
 import { QUICK_ADD_SUGGESTIONS, parseQuickAddQuery } from './quickAddParser';
 import { runUniversalSearch, type UniversalSearchGroup, type UniversalSearchResult } from './universalSearch';
 import {
@@ -97,6 +109,14 @@ import {
   removeRoomFromProject,
   type ApartmentPresetId,
 } from './multiRoomTemplates';
+import {
+  CABINET_FINISH_SWATCHES,
+  ROOM_STYLE_PRESETS,
+  WOOD_TONE_SWATCHES,
+  applyCabinetFinishToRoom,
+  applyStylePresetToRoom,
+  applyWoodToneToRoom,
+} from './roomStylePresets';
 import { bearingToCompassLabel, bearingToShortCode, computeSolarLighting } from './solarMath';
 import {
   DOOR_KIND_LABELS,
@@ -225,7 +245,7 @@ export const ArchitecturalStudioPage: React.FC = () => {
     setRenderModalOpen(true);
   }, []);
   const [autoSaveState, setAutoSaveState] = useState<'idle' | 'saved'>('idle');
-  const [project, setProject] = useState<ArchRoomProject>(() => {
+  const [project, setProjectRaw] = useState<ArchRoomProject>(() => {
     const saved = loadClientProjects();
     const lastId = loadActiveClientId();
     const matched = lastId ? saved.find((c) => c.id === lastId) : null;
@@ -238,6 +258,41 @@ export const ArchitecturalStudioPage: React.FC = () => {
     }
     return createDefaultArchitectProject(PRODUCTS);
   });
+
+  // 30-step full architectural Undo / Redo history (coalesces continuous slider ticks, preserves every structural edit)
+  const undoStackRef = useRef<ArchRoomProject[]>([]);
+  const redoStackRef = useRef<ArchRoomProject[]>([]);
+  const lastHistoryPushTsRef = useRef<number>(0);
+  const [historyCounts, setHistoryCounts] = useState<{ undo: number; redo: number }>({ undo: 0, redo: 0 });
+  const [measureMode, setMeasureMode] = useState<boolean>(false);
+  const [measureCount, setMeasureCount] = useState<number>(0);
+  const [stylePanelOpen, setStylePanelOpen] = useState<boolean>(true);
+
+  const setProject = useCallback((action: React.SetStateAction<ArchRoomProject>) => {
+    setProjectRaw((prev) => {
+      const next = typeof action === 'function' ? (action as (p: ArchRoomProject) => ArchRoomProject)(prev) : action;
+      if (next === prev) return prev;
+      const now = Date.now();
+      const structuralChange =
+        next.objects.length !== prev.objects.length ||
+        (next.adjacentRooms?.length || 0) !== (prev.adjacentRooms?.length || 0) ||
+        next.windows.length !== prev.windows.length ||
+        next.doors.length !== prev.doors.length ||
+        (next.wallZones?.length || 0) !== (prev.wallZones?.length || 0);
+      if (structuralChange || now - lastHistoryPushTsRef.current > 450) {
+        try {
+          const clone = JSON.parse(JSON.stringify(prev)) as ArchRoomProject;
+          undoStackRef.current = [...undoStackRef.current.slice(-29), clone];
+          redoStackRef.current = [];
+          lastHistoryPushTsRef.current = now;
+          setHistoryCounts({ undo: undoStackRef.current.length, redo: 0 });
+        } catch {
+          /* ignore serialization fallback */
+        }
+      }
+      return next;
+    });
+  }, []);
   const activeClient = useMemo(
     () => clientProjects.find((c) => c.id === activeClientId) || null,
     [clientProjects, activeClientId]
@@ -334,40 +389,115 @@ export const ArchitecturalStudioPage: React.FC = () => {
     };
   }, []);
 
-  // Global Ctrl+K / Cmd+K opens sleek Universal Search Command Palette; Escape closes popovers
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setSearchPaletteOpen((v) => !v);
-        setExportMenuOpen(false);
-      } else if (e.key === 'Escape') {
-        setSearchPaletteOpen(false);
-        setExportMenuOpen(false);
-        setRoomBarAddOpen(false);
-        setRoomBarResetOpen(false);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  // (Global keyboard shortcuts registered right below handleUndo/handleRedo)
 
-  // Auto-save active customer's room whenever project changes (debounced 550ms)
+  // Cloudflare R2 Cloud Project Sync (so projects seamlessly sync across PC, partner's PC & tablets!)
+  const [cloudConfigured, setCloudConfigured] = useState<boolean>(false);
+  const [cloudSyncing, setCloudSyncing] = useState<boolean>(false);
+  const [cloudProjectsList, setCloudProjectsList] = useState<CloudProjectSummary[]>([]);
+
+  const refreshCloudProjects = useCallback(async (quiet = false) => {
+    setCloudSyncing(true);
+    try {
+      const res = await fetchCloudProjectList();
+      setCloudConfigured(res.configured);
+      setCloudProjectsList(res.projects);
+      if (!quiet) {
+        showToast(
+          res.configured
+            ? `Bulut eşitlendi (${res.projects.length} proje).`
+            : 'Yerel kayıt aktif (bulut depolama kapalı).'
+        );
+      }
+    } finally {
+      setCloudSyncing(false);
+    }
+  }, [showToast]);
+
+  useEffect(() => {
+    void refreshCloudProjects(true);
+  }, [refreshCloudProjects]);
+
+  useEffect(() => {
+    if (clientModalOpen) void refreshCloudProjects(true);
+  }, [clientModalOpen, refreshCloudProjects]);
+
+  const cloudOnlyProjects = useMemo(() => {
+    const localIds = new Set(clientProjects.map((c) => c.id));
+    return cloudProjectsList.filter((cp) => !localIds.has(cp.id));
+  }, [cloudProjectsList, clientProjects]);
+
+  const handleOpenCloudProject = useCallback(
+    async (id: string) => {
+      setCloudSyncing(true);
+      try {
+        const rec = await fetchCloudProjectRecord(id);
+        if (!rec) {
+          showToast('Buluttan proje yüklenemedi.');
+          return;
+        }
+        setClientProjects((prev) => {
+          const next = [rec, ...prev.filter((c) => c.id !== rec.id)];
+          saveClientProjects(next);
+          return next;
+        });
+        setActiveClientId(rec.id);
+        saveActiveClientId(rec.id);
+        setProjectRaw({
+          ...rec.project,
+          wallZones: rec.project.wallZones || [],
+          adjacentRooms: rec.project.adjacentRooms || [],
+        });
+        undoStackRef.current = [];
+        redoStackRef.current = [];
+        setHistoryCounts({ undo: 0, redo: 0 });
+        setSelection(null);
+        setClientModalOpen(false);
+        setAutoSaveState('saved');
+        setTimeout(() => viewportRef.current?.resetCamera('free'), 90);
+        showToast(`Buluttan açıldı: ${rec.clientName} · ${rec.roomTitle}`);
+      } finally {
+        setCloudSyncing(false);
+      }
+    },
+    [showToast]
+  );
+
+  // Auto-save active customer's room locally (550ms) + sync to Cloudflare R2 (1800ms)
   useEffect(() => {
     if (!activeClientId) return;
-    const timer = window.setTimeout(() => {
+    let latestUpdated: ClientProjectRecord | null = null;
+    const localTimer = window.setTimeout(() => {
       setClientProjects((prev) => {
         const idx = prev.findIndex((c) => c.id === activeClientId);
         if (idx < 0) return prev;
         const updated = updateRecordWithProject(prev[idx], project);
+        latestUpdated = updated;
         const next = [updated, ...prev.filter((c) => c.id !== activeClientId)];
         saveClientProjects(next);
         return next;
       });
       setAutoSaveState('saved');
     }, 550);
-    return () => window.clearTimeout(timer);
-  }, [project, activeClientId]);
+
+    const cloudTimer = window.setTimeout(() => {
+      if (!cloudConfigured) return;
+      const rec =
+        latestUpdated ||
+        (() => {
+          const found = loadClientProjects().find((c) => c.id === activeClientId);
+          return found ? updateRecordWithProject(found, project) : null;
+        })();
+      if (rec) {
+        void saveCloudProjectRecord(rec);
+      }
+    }, 1800);
+
+    return () => {
+      window.clearTimeout(localTimer);
+      window.clearTimeout(cloudTimer);
+    };
+  }, [project, activeClientId, cloudConfigured]);
 
   const handleSelectClient = useCallback(
     (client: ClientProjectRecord) => {
@@ -437,9 +567,12 @@ export const ArchitecturalStudioPage: React.FC = () => {
       if (opts.preset !== 'keep_current') {
         setTimeout(() => viewportRef.current?.resetCamera('free'), 90);
       }
+      if (cloudConfigured) {
+        void saveCloudProjectRecord(newRec).then(() => refreshCloudProjects(true));
+      }
       showToast(`${newRec.clientName} · ${newRec.roomTitle} oluşturuldu ve kaydedildi.`);
     },
-    [activeClientId, catalog, project, showToast]
+    [activeClientId, catalog, project, showToast, cloudConfigured, refreshCloudProjects]
   );
 
   const handleRenameClient = useCallback(
@@ -502,9 +635,12 @@ export const ArchitecturalStudioPage: React.FC = () => {
         setActiveClientId(null);
         saveActiveClientId(null);
       }
+      if (cloudConfigured) {
+        void deleteCloudProjectRecord(id).then(() => refreshCloudProjects(true));
+      }
       showToast('Müşteri projesi silindi.');
     },
-    [activeClientId, showToast]
+    [activeClientId, showToast, cloudConfigured, refreshCloudProjects]
   );
 
   // Re-open right inspector panel smoothly whenever user clicks a new element in 3D
@@ -620,7 +756,7 @@ export const ArchitecturalStudioPage: React.FC = () => {
   useEffect(() => {
     if (!sunPlaying) return;
     const id = window.setInterval(() => {
-      setProject((prev) => {
+      setProjectRaw((prev) => {
         const nextH = prev.sun.hour + 0.2;
         return { ...prev, sun: { ...prev.sun, hour: nextH > 20.2 ? 6.2 : Number(nextH.toFixed(2)) } };
       });
@@ -689,17 +825,197 @@ export const ArchitecturalStudioPage: React.FC = () => {
     return (project.adjacentRooms || []).find((r) => r.id === activeRoomId)?.name || mainRoomName;
   }, [activeRoomId, mainRoomName, project.adjacentRooms]);
 
-  const handleUndoLastDestructive = useCallback(() => {
-    const snap = undoSnapshotRef.current;
-    if (!snap) return;
-    undoSnapshotRef.current = null;
-    setProject(snap.project);
-    setActiveRoomId(snap.activeRoomId);
+  const handleUndo = useCallback(() => {
+    const stack = undoStackRef.current;
+    if (stack.length === 0) {
+      if (undoSnapshotRef.current) {
+        const snap = undoSnapshotRef.current;
+        undoSnapshotRef.current = null;
+        setProjectRaw(snap.project);
+        setActiveRoomId(snap.activeRoomId);
+        setSelection(null);
+        setToastCanUndo(false);
+        showToast('İşlem geri alındı.');
+      }
+      return;
+    }
+    const previous = stack[stack.length - 1];
+    undoStackRef.current = stack.slice(0, -1);
+    setProjectRaw((cur) => {
+      try {
+        redoStackRef.current = [...redoStackRef.current.slice(-29), JSON.parse(JSON.stringify(cur)) as ArchRoomProject];
+      } catch {
+        /* ignore */
+      }
+      return previous;
+    });
+    setHistoryCounts({ undo: undoStackRef.current.length, redo: redoStackRef.current.length });
     setSelection(null);
     setToastCanUndo(false);
-    setTimeout(() => viewportRef.current?.resetCamera(cameraMode === 'plan' ? 'plan' : 'free'), 80);
-    showToast('İşlem geri alındı — odalarınız ve eşyalarınız geri yüklendi.');
-  }, [cameraMode, showToast]);
+    showToast('Geri alındı (Ctrl+Z)');
+  }, [showToast]);
+
+  const handleRedo = useCallback(() => {
+    const stack = redoStackRef.current;
+    if (stack.length === 0) return;
+    const nextProj = stack[stack.length - 1];
+    redoStackRef.current = stack.slice(0, -1);
+    setProjectRaw((cur) => {
+      try {
+        undoStackRef.current = [...undoStackRef.current.slice(-29), JSON.parse(JSON.stringify(cur)) as ArchRoomProject];
+      } catch {
+        /* ignore */
+      }
+      return nextProj;
+    });
+    setHistoryCounts({ undo: undoStackRef.current.length, redo: redoStackRef.current.length });
+    setSelection(null);
+    showToast('İleri alındı (Ctrl+Y)');
+  }, [showToast]);
+
+  // Global keyboard shortcuts: Ctrl+K search, Ctrl+Z undo, Ctrl+Y/Ctrl+Shift+Z redo, Delete selected, Ctrl+D duplicate, R rotate 90°, M laser ruler, Esc close
+  useEffect(() => {
+    const isTyping = (target: EventTarget | null) => {
+      const el = target as HTMLElement | null;
+      if (!el) return false;
+      const tag = el.tagName?.toLowerCase();
+      return tag === 'input' || tag === 'textarea' || tag === 'select' || el.isContentEditable;
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      const k = e.key.toLowerCase();
+      if ((e.ctrlKey || e.metaKey) && k === 'k') {
+        e.preventDefault();
+        setSearchPaletteOpen((v) => !v);
+        setExportMenuOpen(false);
+        return;
+      }
+      if (k === 'escape') {
+        setSearchPaletteOpen(false);
+        setExportMenuOpen(false);
+        setRoomBarAddOpen(false);
+        setRoomBarResetOpen(false);
+        setMeasureMode(false);
+        return;
+      }
+      if (isTyping(e.target)) return;
+
+      if ((e.ctrlKey || e.metaKey) && k === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) handleRedo();
+        else handleUndo();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && k === 'y') {
+        e.preventDefault();
+        handleRedo();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && k === 'd' && selection?.type === 'object') {
+        e.preventDefault();
+        const objId = selection.id;
+        setProject((prev) => {
+          const src = prev.objects.find((o) => o.id === objId);
+          if (!src) return prev;
+          const copy: ArchPlacedObject = {
+            ...src,
+            id: `copy-${Date.now()}`,
+            x: Number((src.x + 0.35).toFixed(3)),
+            z: Number((src.z + 0.35).toFixed(3)),
+          };
+          setSelection({ type: 'object', id: copy.id });
+          return { ...prev, objects: [...prev.objects, copy] };
+        });
+        showToast('Seçili mobilya çoğaltıldı (Ctrl+D).');
+        return;
+      }
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && k === 'r' && selection?.type === 'object') {
+        e.preventDefault();
+        const objId = selection.id;
+        setProject((prev) => ({
+          ...prev,
+          objects: prev.objects.map((o) => (o.id === objId ? { ...o, rot: o.rot + Math.PI / 2 } : o)),
+        }));
+        showToast('90° döndürüldü (R).');
+        return;
+      }
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && k === 'm' && cameraMode !== 'inside') {
+        e.preventDefault();
+        setMeasureMode((v) => {
+          const next = !v;
+          showToast(next ? 'Lazer Metre aktif — 2 noktaya tıklayarak ölçüm yapın.' : 'Lazer Metre kapatıldı.');
+          return next;
+        });
+        return;
+      }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selection) {
+        if (selection.type === 'object') {
+          e.preventDefault();
+          const id = selection.id;
+          setProject((prev) => ({ ...prev, objects: prev.objects.filter((o) => o.id !== id) }));
+          setSelection(null);
+          showToast('Mobilya silindi (Ctrl+Z ile geri al).');
+        } else if (selection.type === 'window') {
+          e.preventDefault();
+          const id = selection.id;
+          setProject((prev) => ({ ...prev, windows: prev.windows.filter((w) => w.id !== id) }));
+          setSelection(null);
+          showToast('Pencere silindi (Ctrl+Z ile geri al).');
+        } else if (selection.type === 'door') {
+          e.preventDefault();
+          const id = selection.id;
+          setProject((prev) => ({ ...prev, doors: prev.doors.filter((d) => d.id !== id) }));
+          setSelection(null);
+          showToast('Kapı silindi (Ctrl+Z ile geri al).');
+        } else if (selection.type === 'wallZone') {
+          e.preventDefault();
+          const id = selection.id;
+          setProject((prev) => ({ ...prev, wallZones: (prev.wallZones || []).filter((z) => z.id !== id) }));
+          setSelection(null);
+          showToast('Duvar paneli silindi (Ctrl+Z ile geri al).');
+        } else if (selection.type === 'column') {
+          e.preventDefault();
+          const id = selection.id;
+          setProject((prev) => ({ ...prev, columns: prev.columns.filter((c) => c.id !== id) }));
+          setSelection(null);
+          showToast('Kolon silindi (Ctrl+Z ile geri al).');
+        } else if (selection.type === 'beam') {
+          e.preventDefault();
+          const id = selection.id;
+          setProject((prev) => ({ ...prev, beams: prev.beams.filter((b) => b.id !== id) }));
+          setSelection(null);
+          showToast('Kiriş silindi (Ctrl+Z ile geri al).');
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleUndo, handleRedo, selection, cameraMode, setProject, showToast]);
+
+  const handleUndoLastDestructive = useCallback(() => {
+    const snap = undoSnapshotRef.current;
+    if (snap) {
+      undoSnapshotRef.current = null;
+      if (undoStackRef.current.length > 0) {
+        undoStackRef.current = undoStackRef.current.slice(0, -1);
+      }
+      setProjectRaw((cur) => {
+        try {
+          redoStackRef.current = [...redoStackRef.current.slice(-29), JSON.parse(JSON.stringify(cur)) as ArchRoomProject];
+        } catch {
+          /* ignore */
+        }
+        return snap.project;
+      });
+      setHistoryCounts({ undo: undoStackRef.current.length, redo: redoStackRef.current.length });
+      setActiveRoomId(snap.activeRoomId);
+      setSelection(null);
+      setToastCanUndo(false);
+      setTimeout(() => viewportRef.current?.resetCamera(cameraMode === 'plan' ? 'plan' : 'free'), 80);
+      showToast('İşlem geri alındı — odalarınız ve eşyalarınız geri yüklendi.');
+      return;
+    }
+    handleUndo();
+  }, [cameraMode, handleUndo, showToast]);
 
   const handleDeleteRoom = useCallback(
     (roomId: string) => {
@@ -2670,27 +2986,143 @@ export const ArchitecturalStudioPage: React.FC = () => {
 
     if (activeTab === 'catalog') {
       return (
-        <BrandCatalogPanel
-          project={project}
-          activeWall={activeWall}
-          selection={selection}
-          onSelectWall={(wId) => {
-            setActiveWall(wId);
-          }}
-          onApplyParquet={applyParquetItem}
-          onApplyWallPanel={applyWallPanelItem}
-          onApplySkirtingTrim={applySkirtingItem}
-          onUpdateSkirtingHeight={(cm) => {
-            setProject((p) => ({ ...p, showBaseboard: true, baseboardHeightCm: cm }));
-            showToast(`Süpürgelik yüksekliği: ${cm} cm`);
-          }}
-          onToggleCornerTrim={(enabled) => {
-            setProject((p) => ({ ...p, showCornerTrim: enabled }));
-          }}
-          onApplyDoorPanel={applyDoorPanelItem}
-          onApplyCountertop={applyCountertopItem}
-          onApplyFurniturePanel={applyFurniturePanelItem}
-        />
+        <div className="divide-y divide-stone-200">
+          {/* 1-Click Whole-Room Style & Material Palette Transformer */}
+          <div className="bg-[#faf9f6]">
+            <button
+              type="button"
+              onClick={() => setStylePanelOpen((v) => !v)}
+              className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-stone-100/80 transition"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <Palette className="w-4 h-4 text-stone-800 shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-stone-950 truncate">Tek Tıkla Oda Stili &amp; Palet</p>
+                  <p className="text-[10px] text-stone-500 truncate">Hedef: {activeRoomName}</p>
+                </div>
+              </div>
+              {stylePanelOpen ? (
+                <ChevronDown className="w-4 h-4 text-stone-500 shrink-0" />
+              ) : (
+                <ChevronRight className="w-4 h-4 text-stone-500 shrink-0" />
+              )}
+            </button>
+
+            {stylePanelOpen && (
+              <div className="px-3 pb-3 pt-1 space-y-3 bg-white border-t border-stone-200 text-xs">
+                <div className="grid grid-cols-2 gap-1.5">
+                  {ROOM_STYLE_PRESETS.map((st) => (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() => {
+                        setProject((prev) => applyStylePresetToRoom(prev, activeRoomId, st));
+                        showToast(`${activeRoomName} · "${st.name}" stili uygulandı (Ctrl+Z ile geri al).`);
+                      }}
+                      className="p-2 border border-stone-200 hover:border-stone-950 bg-[#faf9f6] hover:bg-white text-left space-y-1.5 transition"
+                    >
+                      <div className="flex items-center gap-1">
+                        {st.swatches.map((hex, i) => (
+                          <span
+                            key={i}
+                            className="w-4 h-3 border border-black/15 shrink-0"
+                            style={{ backgroundColor: hex }}
+                          />
+                        ))}
+                      </div>
+                      <p className="text-[11px] font-bold text-stone-950 leading-tight truncate">{st.name}</p>
+                      <p className="text-[9px] text-stone-500 truncate">{st.subtitle}</p>
+                    </button>
+                  ))}
+                </div>
+
+                <div className="space-y-1">
+                  <span className="text-[10px] font-mono uppercase tracking-wider text-stone-500 block">
+                    Tüm Dolap Kapaklarını Değiştir ({activeRoomName})
+                  </span>
+                  <div className="grid grid-cols-3 gap-1">
+                    {CABINET_FINISH_SWATCHES.map((sw) => (
+                      <button
+                        key={sw.id}
+                        type="button"
+                        onClick={() => {
+                          let changed = 0;
+                          setProject((prev) => {
+                            const res = applyCabinetFinishToRoom(prev, activeRoomId, sw.hex, sw.accent, sw.brand);
+                            changed = res.changedCount;
+                            return res.project;
+                          });
+                          showToast(
+                            changed > 0
+                              ? `${activeRoomName}: ${changed} dolap kapağı "${sw.label}" yapıldı.`
+                              : `${activeRoomName} içinde dolap modülü bulunamadı.`
+                          );
+                        }}
+                        className="px-1.5 py-1 border border-stone-200 hover:border-stone-950 bg-white flex items-center gap-1.5 text-left transition"
+                      >
+                        <span className="w-3 h-3 border border-black/20 shrink-0" style={{ backgroundColor: sw.hex }} />
+                        <span className="text-[10px] font-medium truncate">{sw.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <span className="text-[10px] font-mono uppercase tracking-wider text-stone-500 block">
+                    Tüm Ahşap Tonlarını Değiştir ({activeRoomName})
+                  </span>
+                  <div className="flex flex-wrap gap-1">
+                    {WOOD_TONE_SWATCHES.map((wd) => (
+                      <button
+                        key={wd.id}
+                        type="button"
+                        onClick={() => {
+                          let changed = 0;
+                          setProject((prev) => {
+                            const res = applyWoodToneToRoom(prev, activeRoomId, wd.hex, wd.brand);
+                            changed = res.changedCount;
+                            return res.project;
+                          });
+                          showToast(
+                            changed > 0
+                              ? `${activeRoomName}: ${changed} ahşap mobilya "${wd.label}" yapıldı.`
+                              : `${activeRoomName} içinde ahşap mobilya bulunamadı.`
+                          );
+                        }}
+                        className="px-2 py-1 border border-stone-200 hover:border-stone-950 bg-white flex items-center gap-1.5 transition"
+                      >
+                        <span className="w-3 h-3 border border-black/20 shrink-0" style={{ backgroundColor: wd.hex }} />
+                        <span className="text-[10px] font-medium whitespace-nowrap">{wd.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <BrandCatalogPanel
+            project={project}
+            activeWall={activeWall}
+            selection={selection}
+            onSelectWall={(wId) => {
+              setActiveWall(wId);
+            }}
+            onApplyParquet={applyParquetItem}
+            onApplyWallPanel={applyWallPanelItem}
+            onApplySkirtingTrim={applySkirtingItem}
+            onUpdateSkirtingHeight={(cm) => {
+              setProject((p) => ({ ...p, showBaseboard: true, baseboardHeightCm: cm }));
+              showToast(`Süpürgelik yüksekliği: ${cm} cm`);
+            }}
+            onToggleCornerTrim={(enabled) => {
+              setProject((p) => ({ ...p, showCornerTrim: enabled }));
+            }}
+            onApplyDoorPanel={applyDoorPanelItem}
+            onApplyCountertop={applyCountertopItem}
+            onApplyFurniturePanel={applyFurniturePanelItem}
+          />
+        </div>
       );
     }
 
@@ -3621,36 +4053,94 @@ export const ArchitecturalStudioPage: React.FC = () => {
                 {activeClient ? activeClient.clientName : `Müşteriler${clientProjects.length > 0 ? ` (${clientProjects.length})` : ''}`}
               </span>
               {activeClient && autoSaveState === 'saved' && (
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" title="Otomatik kaydedildi" />
+                <span
+                  className="inline-flex items-center gap-1 text-emerald-400 shrink-0"
+                  title={cloudConfigured ? 'Yerel + Bulut (R2) otomatik kayıt aktif' : 'Otomatik kaydedildi'}
+                >
+                  {cloudConfigured ? <Cloud className="w-3 h-3" /> : <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />}
+                </span>
               )}
             </button>
           </div>
 
-          {/* Center: Clean 3-Mode Camera Switch (3B · 2D Plan · Gez) */}
-          <div className="hidden md:flex items-center border border-stone-300 bg-[#faf9f6] shrink-0">
-            {(
-              [
-                { id: 'free', label: '3B', icon: Layers },
-                { id: 'plan', label: '2D Plan', icon: Grid3X3 },
-                { id: 'inside', label: 'Gez', icon: Footprints },
-              ] as const
-            ).map((c) => {
-              const Icon = c.icon;
-              const active = cameraMode === c.id;
-              return (
-                <button
-                  key={c.id}
-                  type="button"
-                  onClick={() => (c.id === 'inside' ? enterDoorWalkthrough() : setCameraMode(c.id))}
-                  className={`px-3 py-1.5 text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition ${
-                    active ? 'bg-stone-950 text-white' : 'text-stone-700 hover:text-stone-950 hover:bg-stone-100'
-                  }`}
-                >
-                  <Icon className="w-3.5 h-3.5" />
-                  <span>{c.label}</span>
-                </button>
-              );
-            })}
+          {/* Center: Clean 3-Mode Camera Switch + Laser Tape Measure (3B · 2D Plan · Gez · Ölç) */}
+          <div className="hidden md:flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center border border-stone-300 bg-[#faf9f6] shrink-0">
+              {(
+                [
+                  { id: 'free', label: '3B', icon: Layers },
+                  { id: 'plan', label: '2D Plan', icon: Grid3X3 },
+                  { id: 'inside', label: 'Gez', icon: Footprints },
+                ] as const
+              ).map((c) => {
+                const Icon = c.icon;
+                const active = cameraMode === c.id;
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => {
+                      if (c.id === 'inside') {
+                        setMeasureMode(false);
+                        enterDoorWalkthrough();
+                      } else {
+                        setCameraMode(c.id);
+                      }
+                    }}
+                    className={`px-2.5 py-1.5 text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition ${
+                      active ? 'bg-stone-950 text-white' : 'text-stone-700 hover:text-stone-950 hover:bg-stone-100'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                    <span>{c.label}</span>
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => {
+                  if (cameraMode === 'inside') setCameraMode('free');
+                  setMeasureMode((v) => {
+                    const next = !v;
+                    showToast(next ? 'Lazer Metre aktif — 2 noktaya tıklayarak ölçüm alın.' : 'Lazer Metre kapatıldı.');
+                    return next;
+                  });
+                }}
+                className={`px-2.5 py-1.5 border-l border-stone-300 text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 transition ${
+                  measureMode
+                    ? 'bg-amber-700 text-white'
+                    : 'text-stone-700 hover:text-stone-950 hover:bg-stone-100'
+                }`}
+                title="2D/3B Lazer Metre: İki nokta arası gerçek cm ölçümü (M)"
+              >
+                <Ruler className="w-3.5 h-3.5" />
+                <span>Ölç{measureCount > 0 ? ` (${measureCount})` : ''}</span>
+              </button>
+            </div>
+
+            {/* 30-Step Undo / Redo Buttons */}
+            <div className="flex items-center border border-stone-300 bg-white shrink-0">
+              <button
+                type="button"
+                disabled={historyCounts.undo === 0}
+                onClick={handleUndo}
+                className="p-1.5 text-stone-800 hover:bg-stone-100 disabled:opacity-35 disabled:hover:bg-white transition"
+                title="Geri Al (Ctrl+Z)"
+                aria-label="Geri Al"
+              >
+                <Undo2 className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                disabled={historyCounts.redo === 0}
+                onClick={handleRedo}
+                className="p-1.5 border-l border-stone-200 text-stone-800 hover:bg-stone-100 disabled:opacity-35 disabled:hover:bg-white transition"
+                title="İleri Al (Ctrl+Y)"
+                aria-label="İleri Al"
+              >
+                <Redo2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
 
           {/* Right: Compact Search (Ctrl+K) + Primary V-Ray Render CTA + Clean Export Dropdown */}
@@ -3715,8 +4205,22 @@ export const ArchitecturalStudioPage: React.FC = () => {
                     >
                       <FileText className="w-4 h-4 text-stone-900 shrink-0" />
                       <div className="min-w-0">
-                        <p className="font-bold text-stone-950 leading-tight">Müşteri Sunumu &amp; Metraj PDF</p>
-                        <p className="text-[10px] text-stone-500">V-Ray, 2D kroki, boya/parke m² &amp; QR</p>
+                        <p className="font-bold text-stone-950 leading-tight">Müşteri Sunumu, Teklif &amp; PDF</p>
+                        <p className="text-[10px] text-stone-500">Çoklu oda V-Ray, bütçe (₺) &amp; ofis logosu</p>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setExportMenuOpen(false);
+                        setClientReportOpen(true);
+                      }}
+                      className="w-full px-3 py-2 text-left hover:bg-[#faf9f6] flex items-center gap-2.5 transition"
+                    >
+                      <Share2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                      <div className="min-w-0">
+                        <p className="font-bold text-stone-950 leading-tight">Canlı Müşteri 3B Linki &amp; QR</p>
+                        <p className="text-[10px] text-stone-500">WhatsApp’tan 3B gezinti + V-Ray + AR paylaş</p>
                       </div>
                     </button>
                     <button
@@ -4477,6 +4981,8 @@ export const ArchitecturalStudioPage: React.FC = () => {
             showSunOrb={showSunOrb && !tvPresentationMode}
             showDoorArcs={showDoorArcs && !tvPresentationMode}
             autoRotate={autoRotate360}
+            measureMode={measureMode && !tvPresentationMode}
+            onMeasureCountChange={setMeasureCount}
             selection={tvPresentationMode ? null : selection}
             onSelect={(sel) => {
               if (!tvPresentationMode) {
@@ -4548,6 +5054,34 @@ export const ArchitecturalStudioPage: React.FC = () => {
                   <p key={i}>{w}</p>
                 ))}
               </div>
+            </div>
+          )}
+
+          {/* Active Laser Tape Measure Floating HUD */}
+          {!tvPresentationMode && (measureMode || measureCount > 0) && (
+            <div className="absolute top-3 right-3 z-20 bg-white/95 border border-amber-700/60 shadow-lg px-2.5 py-1.5 flex items-center gap-2 text-[11px]">
+              <Ruler className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+              <span className="font-semibold text-stone-900 whitespace-nowrap">
+                {measureMode ? 'Lazer Metre: 2 nokta seçin' : `${measureCount} ölçüm`}
+              </span>
+              {measureCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => viewportRef.current?.clearMeasurements()}
+                  className="px-2 py-0.5 border border-stone-300 hover:border-stone-950 text-[10px] font-semibold text-stone-800 whitespace-nowrap"
+                >
+                  Temizle
+                </button>
+              )}
+              {measureMode && (
+                <button
+                  type="button"
+                  onClick={() => setMeasureMode(false)}
+                  className="px-2 py-0.5 bg-stone-950 text-white text-[10px] font-bold whitespace-nowrap"
+                >
+                  Bitir
+                </button>
+              )}
             </div>
           )}
 
@@ -4909,12 +5443,17 @@ export const ArchitecturalStudioPage: React.FC = () => {
         </div>
       )}
 
-      {/* Customer Project Picker & Auto-Save Manager Modal */}
+      {/* Customer Project Picker & Auto-Save Manager Modal (with R2 Cloud Sync) */}
       <ClientProjectModal
         open={clientModalOpen}
         clients={clientProjects}
         activeClientId={activeClientId}
         hasUnsavedWork={!activeClientId && (project.objects.length > 0 || (project.adjacentRooms?.length || 0) > 0)}
+        cloudConfigured={cloudConfigured}
+        cloudSyncing={cloudSyncing}
+        cloudOnlyProjects={cloudOnlyProjects}
+        onRefreshCloud={() => void refreshCloudProjects(false)}
+        onOpenCloudProject={(id) => void handleOpenCloudProject(id)}
         onClose={() => setClientModalOpen(false)}
         onSelectClient={handleSelectClient}
         onCreateClient={handleCreateClient}
@@ -4955,12 +5494,12 @@ export const ArchitecturalStudioPage: React.FC = () => {
         onToast={showToast}
       />
 
-      {/* 1-Click Client Presentation & Automatic Metraj PDF / Offline HTML Report Modal */}
+      {/* 1-Click Client Presentation, Multi-Room V-Ray PDF, Editable Budget Quote & Live 3D Share Link Modal */}
       <ClientReportModal
         open={clientReportOpen}
         project={project}
         clientName={activeClient?.clientName || null}
-        latestRenderDataUrl={renderHistory[0]?.renderImageDataUrl || null}
+        renderHistory={renderHistory}
         onCaptureViewport={() => viewportRef.current?.captureSnapshot(true) || null}
         onClose={() => setClientReportOpen(false)}
         onToast={showToast}

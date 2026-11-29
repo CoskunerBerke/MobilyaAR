@@ -1,10 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import {
   Check,
+  Cloud,
   Copy,
   FolderOpen,
+  Loader2,
   Pencil,
   Plus,
+  RefreshCw,
   Search,
   Trash2,
   User,
@@ -12,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import type { ApartmentPresetId } from './multiRoomTemplates';
+import type { CloudProjectSummary } from './cloudProjectsClient';
 import { formatRelativeTimeTr, type ClientProjectRecord } from './clientProjects';
 
 interface Props {
@@ -19,6 +23,11 @@ interface Props {
   clients: ClientProjectRecord[];
   activeClientId: string | null;
   hasUnsavedWork: boolean;
+  cloudConfigured?: boolean;
+  cloudSyncing?: boolean;
+  cloudOnlyProjects?: CloudProjectSummary[];
+  onRefreshCloud?: () => void;
+  onOpenCloudProject?: (id: string) => void;
   onClose: () => void;
   onSelectClient: (client: ClientProjectRecord) => void;
   onCreateClient: (opts: {
@@ -38,6 +47,11 @@ export const ClientProjectModal: React.FC<Props> = ({
   clients,
   activeClientId,
   hasUnsavedWork,
+  cloudConfigured = false,
+  cloudSyncing = false,
+  cloudOnlyProjects = [],
+  onRefreshCloud,
+  onOpenCloudProject,
   onClose,
   onSelectClient,
   onCreateClient,
@@ -238,19 +252,70 @@ export const ClientProjectModal: React.FC<Props> = ({
 
           {/* Right: Saved Clients List */}
           <div className="md:col-span-7 p-4 sm:p-5 bg-[#faf9f6] flex flex-col min-h-[260px] space-y-3">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-2">
                 <FolderOpen className="w-4 h-4 text-stone-800 shrink-0" />
                 <span className="text-xs font-bold uppercase tracking-wider text-stone-900">
                   Kayıtlı Müşteriler ({clients.length})
                 </span>
               </div>
-              {activeClientId && (
-                <span className="text-[10px] font-mono text-emerald-700 font-semibold">
-                  ● Otomatik Kayıt Aktif
-                </span>
-              )}
+              <div className="flex items-center gap-2">
+                {cloudConfigured && (
+                  <span className="text-[10px] font-mono text-emerald-700 font-semibold inline-flex items-center gap-1">
+                    <Cloud className="w-3 h-3" />
+                    <span>Bulut Senkron</span>
+                  </span>
+                )}
+                {onRefreshCloud && (
+                  <button
+                    type="button"
+                    disabled={cloudSyncing}
+                    onClick={onRefreshCloud}
+                    className="px-2 py-0.5 border border-stone-300 hover:border-stone-950 bg-white text-[10px] font-semibold text-stone-700 inline-flex items-center gap-1 disabled:opacity-50 transition"
+                    title="Buluttaki projeleri tüm cihazlarla eşitle"
+                  >
+                    {cloudSyncing ? <Loader2 className="w-3 h-3 animate-spin" /> : <RefreshCw className="w-3 h-3" />}
+                    <span>Eşitle</span>
+                  </button>
+                )}
+                {activeClientId && !cloudConfigured && (
+                  <span className="text-[10px] font-mono text-emerald-700 font-semibold">
+                    ● Otomatik Kayıt
+                  </span>
+                )}
+              </div>
             </div>
+
+            {cloudOnlyProjects.length > 0 && onOpenCloudProject && (
+              <div className="border border-stone-300 bg-white p-2.5 space-y-1.5">
+                <p className="text-[10px] font-mono uppercase tracking-wider text-stone-600 flex items-center gap-1.5">
+                  <Cloud className="w-3 h-3 text-emerald-700" />
+                  <span>Diğer Cihazlardan Bulut Projeleri ({cloudOnlyProjects.length})</span>
+                </p>
+                <div className="space-y-1 max-h-32 overflow-y-auto pr-0.5">
+                  {cloudOnlyProjects.map((cp) => (
+                    <div
+                      key={cp.id}
+                      className="px-2.5 py-1.5 border border-stone-200 bg-[#faf9f6] flex items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-bold text-stone-950 truncate">{cp.clientName}</p>
+                        <p className="text-[10px] font-mono text-stone-500 truncate">
+                          {cp.roomTitle} · {cp.roomCount} Oda · {cp.totalAreaM2} m² · {formatRelativeTimeTr(cp.updatedAt)}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onOpenCloudProject(cp.id)}
+                        className="px-2.5 py-1 bg-stone-950 hover:bg-stone-800 text-white text-[10px] font-bold whitespace-nowrap shrink-0 transition"
+                      >
+                        Buluttan Aç
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {clients.length > 0 && (
               <div className="relative">

@@ -2,6 +2,8 @@ import React, { forwardRef, useEffect, useImperativeHandle, useRef } from 'react
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { getWorldAABBSpan } from '../lib/collision2d';
 import { buildContactShadow } from '../lib/contactShadow';
 import { preparePhotorealMaterial } from '../lib/roomRendering';
 import { buildParametricObject3D } from './parametricFurniture';
@@ -70,6 +72,7 @@ export interface ArchViewportHandle {
   nudgeObjectVertical: (objId: string, deltaYM: number) => void;
   setObjectElevation: (objId: string, targetYM: number) => void;
   snapObjectToSurface: (objId: string) => void;
+  clearMeasurements: () => void;
 }
 
 interface Props {
@@ -80,6 +83,9 @@ interface Props {
   showSunOrb: boolean;
   showDoorArcs: boolean;
   autoRotate?: boolean;
+  measureMode?: boolean;
+  readOnly?: boolean;
+  onMeasureCountChange?: (count: number) => void;
   selection: ArchSelection;
   onSelect: (sel: ArchSelection) => void;
   onMoveObject: (id: string, x: number, z: number, y?: number) => void;
@@ -160,6 +166,9 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
       showSunOrb,
       showDoorArcs,
       autoRotate = false,
+      measureMode = false,
+      readOnly = false,
+      onMeasureCountChange,
       selection,
       onSelect,
       onMoveObject,
@@ -184,6 +193,17 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
     showGridRef.current = showGrid;
     const showDoorArcsRef = useRef(showDoorArcs);
     showDoorArcsRef.current = showDoorArcs;
+    const measureModeRef = useRef(measureMode);
+    measureModeRef.current = measureMode;
+    const readOnlyRef = useRef(readOnly);
+    readOnlyRef.current = readOnly;
+
+    // Smart alignment snap lines shown while magnetically snapped during drag
+    const snapAlignRef = useRef<{ x?: number; z?: number }>({});
+    // Interactive 2D/3D Laser Tape Measure segments & active anchor
+    const measureAnchorRef = useRef<THREE.Vector3 | null>(null);
+    const measureHoverRef = useRef<THREE.Vector3 | null>(null);
+    const measureSegmentsRef = useRef<Array<{ a: THREE.Vector3; b: THREE.Vector3 }>>([]);
 
     // First-person walkthrough state
     const fpsRef = useRef({
@@ -250,6 +270,9 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
       haloMesh: THREE.Mesh;
       selBox: THREE.LineSegments;
       selMat: THREE.LineBasicMaterial;
+      guidesGroup: THREE.Group;
+      measureGroup: THREE.Group;
+      labelTexCache: Map<string, THREE.CanvasTexture>;
       builtRoom: BuiltRoomResult | null;
       gltfCache: Map<string, THREE.Group>;
       mountedObjects: Map<string, { sig: string; root: THREE.Group; dispose?: () => void }>;
@@ -447,12 +470,16 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
         const eng = engineRef.current;
         if (!eng) return null;
         const prevSel = eng.selBox.visible;
+        const prevGuides = eng.guidesGroup.visible;
+        const prevMeasure = eng.measureGroup.visible;
         const prevOrb = eng.sunOrbGroup.visible;
         const prevCompass = eng.builtRoom?.compassRingGroup.visible ?? false;
         const prevOverlay = eng.builtRoom?.planOverlayGroup.visible ?? false;
         const prev3dLbl = eng.builtRoom?.room3dLabelsGroup.visible ?? false;
         if (hideSelection) {
           eng.selBox.visible = false;
+          eng.guidesGroup.visible = false;
+          eng.measureGroup.visible = false;
           eng.sunOrbGroup.visible = false;
           if (eng.builtRoom && camModeRef.current !== 'plan') {
             eng.builtRoom.compassRingGroup.visible = false;
@@ -464,6 +491,8 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
         eng.renderer.render(eng.scene, eng.camera);
         const url = eng.renderer.domElement.toDataURL('image/jpeg', 0.94);
         eng.selBox.visible = prevSel;
+        eng.guidesGroup.visible = prevGuides;
+        eng.measureGroup.visible = prevMeasure;
         eng.sunOrbGroup.visible = prevOrb;
         if (eng.builtRoom) {
           eng.builtRoom.compassRingGroup.visible = prevCompass;
@@ -669,6 +698,13 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
         }
         eng.scheduleRender(true);
       },
+      clearMeasurements: () => {
+        measureAnchorRef.current = null;
+        measureHoverRef.current = null;
+        measureSegmentsRef.current = [];
+        onMeasureCountChange?.(0);
+        engineRef.current?.scheduleRender(false);
+      },
     }));
 
     // 1) Mount TRUE ON-DEMAND WebGL Engine
@@ -679,15 +715,15 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
       const h = host.clientHeight || window.innerHeight - 100;
 
       const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-      // Cap pixelRatio on 4K TVs (>=2200px) to 1.0 to protect Smart TV GPU VRAM; <=1.25 on phones/iPads/laptops
-      const targetDpr = window.innerWidth >= 2200 ? 1.0 : Math.min(window.devicePixelRatio || 1, 1.25);
+      // Cap pixelRatio on 4K TVs (>=2200px) to 1.0 to protect Smart TV GPU VRAM; crisp <=1.5 on desktop/laptops
+      const targetDpr = window.innerWidth >= 2200 ? 1.0 : Math.min(window.devicePixelRatio || 1, 1.5);
       renderer.setPixelRatio(targetDpr);
       renderer.setSize(w, h);
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.04;
+      renderer.toneMappingExposure = 1.06;
       renderer.shadowMap.enabled = true;
-      renderer.shadowMap.type = THREE.PCFShadowMap;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       renderer.shadowMap.autoUpdate = false;
       renderer.domElement.style.touchAction = 'none';
 
@@ -705,27 +741,38 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
       const scene = new THREE.Scene();
       scene.background = new THREE.Color(0xe8e5de);
 
+      // Authentic studio PMREM interior reflections so brass, marble, glass, lacquer & satin wood look tactile even before V-Ray!
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      const roomEnv = new RoomEnvironment();
+      const envRT = pmrem.fromScene(roomEnv, 0.04);
+      roomEnv.dispose();
+      pmrem.dispose();
+      scene.environment = envRT.texture;
+      if ('environmentIntensity' in scene) {
+        (scene as THREE.Scene & { environmentIntensity: number }).environmentIntensity = 0.42;
+      }
+
       const camera = new THREE.PerspectiveCamera(42, w / Math.max(1, h), 0.08, 90);
       const controls = new OrbitControls(camera, renderer.domElement);
       controls.enableDamping = false;
       controls.rotateSpeed = 0.78;
       controls.zoomSpeed = 0.95;
 
-      const hemiLight = new THREE.HemisphereLight(0xf8fbff, 0xc9c2b6, 0.9);
+      const hemiLight = new THREE.HemisphereLight(0xf8fbff, 0xc9c2b6, 0.88);
       scene.add(hemiLight);
 
-      const sunLight = new THREE.DirectionalLight(0xfff6e5, 1.75);
+      const sunLight = new THREE.DirectionalLight(0xfff6e5, 1.78);
       sunLight.castShadow = true;
-      sunLight.shadow.mapSize.set(1024, 1024);
+      sunLight.shadow.mapSize.set(2048, 2048);
       sunLight.shadow.camera.near = 1.0;
-      sunLight.shadow.camera.far = 40;
+      sunLight.shadow.camera.far = 44;
       const sBound = 9.0;
       sunLight.shadow.camera.left = -sBound;
       sunLight.shadow.camera.right = sBound;
       sunLight.shadow.camera.top = sBound;
       sunLight.shadow.camera.bottom = -sBound;
-      sunLight.shadow.bias = -0.00055;
-      sunLight.shadow.normalBias = 0.025;
+      sunLight.shadow.bias = -0.00038;
+      sunLight.shadow.normalBias = 0.022;
       scene.add(sunLight);
       scene.add(sunLight.target);
 
@@ -776,6 +823,110 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
       selBox.raycast = () => {};
       scene.add(selBox);
 
+      const guidesGroup = new THREE.Group();
+      guidesGroup.renderOrder = 10;
+      scene.add(guidesGroup);
+
+      const measureGroup = new THREE.Group();
+      measureGroup.renderOrder = 12;
+      scene.add(measureGroup);
+
+      const labelTexCache = new Map<string, THREE.CanvasTexture>();
+      const getDimensionLabelTexture = (text: string, variant: 'dark' | 'gold' = 'dark'): THREE.CanvasTexture => {
+        const key = `${variant}:${text}`;
+        const existing = labelTexCache.get(key);
+        if (existing) return existing;
+        const cv = document.createElement('canvas');
+        cv.width = 192;
+        cv.height = 56;
+        const ctx = cv.getContext('2d');
+        if (ctx) {
+          ctx.fillStyle = variant === 'gold' ? 'rgba(180, 83, 9, 0.95)' : 'rgba(15, 23, 42, 0.9)';
+          ctx.fillRect(4, 6, 184, 44);
+          ctx.strokeStyle = variant === 'gold' ? 'rgba(254, 243, 199, 0.85)' : 'rgba(255, 255, 255, 0.45)';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(4, 6, 184, 44);
+          ctx.fillStyle = '#ffffff';
+          ctx.font = '700 24px ui-monospace, SFMono-Regular, monospace';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(text, 96, 29);
+        }
+        const tex = new THREE.CanvasTexture(cv);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        if (labelTexCache.size > 160) {
+          const oldest = labelTexCache.keys().next().value;
+          if (oldest) {
+            labelTexCache.get(oldest)?.dispose();
+            labelTexCache.delete(oldest);
+          }
+        }
+        labelTexCache.set(key, tex);
+        return tex;
+      };
+
+      const clearTransientGroup = (grp: THREE.Group) => {
+        while (grp.children.length > 0) {
+          const ch = grp.children[0];
+          grp.remove(ch);
+          if (ch instanceof THREE.Line || ch instanceof THREE.Mesh) {
+            ch.geometry?.dispose();
+            const m = ch.material;
+            if (Array.isArray(m)) m.forEach((mm) => mm.dispose());
+            else m?.dispose();
+          } else if (ch instanceof THREE.Sprite) {
+            // Do NOT dispose cached texture here; only dispose SpriteMaterial wrapper
+            ch.material.dispose();
+          }
+        }
+      };
+
+      const addDimSegment = (
+        grp: THREE.Group,
+        a: THREE.Vector3,
+        b: THREE.Vector3,
+        labelText: string,
+        colorHex: number,
+        variant: 'dark' | 'gold' = 'dark',
+        withEndpoints = false
+      ) => {
+        const lGeo = new THREE.BufferGeometry().setFromPoints([a, b]);
+        const lMat = new THREE.LineBasicMaterial({ color: colorHex, depthTest: false, transparent: true, opacity: 0.9 });
+        const line = new THREE.Line(lGeo, lMat);
+        line.raycast = () => {};
+        line.renderOrder = 11;
+        grp.add(line);
+
+        if (withEndpoints) {
+          const dotGeo = new THREE.SphereGeometry(0.036, 10, 10);
+          const dotMat = new THREE.MeshBasicMaterial({ color: colorHex, depthTest: false });
+          const dA = new THREE.Mesh(dotGeo, dotMat);
+          dA.position.copy(a);
+          dA.raycast = () => {};
+          dA.renderOrder = 12;
+          const dB = new THREE.Mesh(dotGeo.clone(), dotMat.clone());
+          dB.position.copy(b);
+          dB.raycast = () => {};
+          dB.renderOrder = 12;
+          grp.add(dA, dB);
+        }
+
+        const mid = a.clone().add(b).multiplyScalar(0.5);
+        mid.y += 0.08;
+        const spMat = new THREE.SpriteMaterial({
+          map: getDimensionLabelTexture(labelText, variant),
+          transparent: true,
+          depthTest: false,
+          depthWrite: false,
+        });
+        const sp = new THREE.Sprite(spMat);
+        sp.position.copy(mid);
+        sp.scale.set(0.58, 0.17, 1);
+        sp.raycast = () => {};
+        sp.renderOrder = 13;
+        grp.add(sp);
+      };
+
       host.innerHTML = '';
       host.appendChild(renderer.domElement);
 
@@ -796,6 +947,9 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
         haloMesh,
         selBox,
         selMat,
+        guidesGroup,
+        measureGroup,
+        labelTexCache,
         builtRoom: null as BuiltRoomResult | null,
         gltfCache: new Map<string, THREE.Group>(),
         mountedObjects: new Map<string, { sig: string; root: THREE.Group; dispose?: () => void }>(),
@@ -857,6 +1011,7 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
         if (eng.sunOrbGroup.visible) eng.haloMesh.lookAt(camera.position);
 
         const sel = selectionRef.current;
+        clearTransientGroup(guidesGroup);
         if (sel?.type === 'object') {
           const obj = p.objects.find((o) => o.id === sel.id);
           if (obj) {
@@ -869,11 +1024,146 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
             selBox.rotation.y = obj.rot;
             selBox.scale.set(obj.widthM + 0.04, Math.max(0.06, obj.heightM + 0.03), obj.depthM + 0.04);
             selMat.color.setHex(hitObstacleRef.current ? 0xdc2626 : 0x0f172a);
+
+            // Live CM architectural distance guides (to room walls + nearest neighbor + magnetic smart snap lines!)
+            if (!readOnlyRef.current && mode !== 'inside') {
+              const rects = getAllRoomRects(p);
+              let rm = rects[0];
+              for (const r of rects) {
+                if (ox >= r.minX - 0.08 && ox <= r.maxX + 0.08 && oz >= r.minZ - 0.08 && oz <= r.maxZ + 0.08) {
+                  rm = r;
+                  break;
+                }
+              }
+              const { extX, extZ } = getWorldAABBSpan(obj.rot, obj.widthM * 0.5, obj.depthM * 0.5);
+              const gy = Math.max(0.028, oy + 0.025);
+              const dLeft = Math.max(0, ox - extX - rm.minX);
+              const dRight = Math.max(0, rm.maxX - (ox + extX));
+              const dNorth = Math.max(0, oz - extZ - rm.minZ);
+              const dSouth = Math.max(0, rm.maxZ - (oz + extZ));
+
+              // Show the closer X wall clearance + closer Z wall clearance cleanly
+              if (dLeft <= dRight && dLeft >= 0.05) {
+                addDimSegment(
+                  guidesGroup,
+                  new THREE.Vector3(rm.minX, gy, oz),
+                  new THREE.Vector3(ox - extX, gy, oz),
+                  `${Math.round(dLeft * 100)} cm`,
+                  0x1c1917,
+                  'dark'
+                );
+              } else if (dRight > 0.05) {
+                addDimSegment(
+                  guidesGroup,
+                  new THREE.Vector3(ox + extX, gy, oz),
+                  new THREE.Vector3(rm.maxX, gy, oz),
+                  `${Math.round(dRight * 100)} cm`,
+                  0x1c1917,
+                  'dark'
+                );
+              }
+              if (dNorth <= dSouth && dNorth >= 0.05) {
+                addDimSegment(
+                  guidesGroup,
+                  new THREE.Vector3(ox, gy, rm.minZ),
+                  new THREE.Vector3(ox, gy, oz - extZ),
+                  `${Math.round(dNorth * 100)} cm`,
+                  0x1c1917,
+                  'dark'
+                );
+              } else if (dSouth > 0.05) {
+                addDimSegment(
+                  guidesGroup,
+                  new THREE.Vector3(ox, gy, oz + extZ),
+                  new THREE.Vector3(ox, gy, rm.maxZ),
+                  `${Math.round(dSouth * 100)} cm`,
+                  0x1c1917,
+                  'dark'
+                );
+              }
+
+              // Nearest neighboring floor furniture clearance when within 1.8m (e.g. sofa <-> coffee table)
+              if (obj.mountMode !== 'rug' && obj.mountMode !== 'ceiling') {
+                let bestGap = 1.8;
+                let bestA: THREE.Vector3 | null = null;
+                let bestB: THREE.Vector3 | null = null;
+                for (const other of p.objects) {
+                  if (other.id === obj.id || other.mountMode === 'rug' || other.mountMode === 'ceiling') continue;
+                  if (other.lockedParentId === obj.id || obj.lockedParentId === other.id) continue;
+                  const oSpan = getWorldAABBSpan(other.rot, other.widthM * 0.5, other.depthM * 0.5);
+                  const gapX = Math.max(0, Math.abs(ox - other.x) - extX - oSpan.extX);
+                  const gapZ = Math.max(0, Math.abs(oz - other.z) - extZ - oSpan.extZ);
+                  const overlapZ = Math.min(oz + extZ, other.z + oSpan.extZ) - Math.max(oz - extZ, other.z - oSpan.extZ);
+                  const overlapX = Math.min(ox + extX, other.x + oSpan.extX) - Math.max(ox - extX, other.x - oSpan.extX);
+                  if (overlapZ > 0.12 && gapX > 0.04 && gapX < bestGap) {
+                    bestGap = gapX;
+                    const midZ = (Math.max(oz - extZ, other.z - oSpan.extZ) + Math.min(oz + extZ, other.z + oSpan.extZ)) * 0.5;
+                    const x1 = ox < other.x ? ox + extX : ox - extX;
+                    const x2 = ox < other.x ? other.x - oSpan.extX : other.x + oSpan.extX;
+                    bestA = new THREE.Vector3(x1, gy + 0.02, midZ);
+                    bestB = new THREE.Vector3(x2, gy + 0.02, midZ);
+                  } else if (overlapX > 0.12 && gapZ > 0.04 && gapZ < bestGap) {
+                    bestGap = gapZ;
+                    const midX = (Math.max(ox - extX, other.x - oSpan.extX) + Math.min(ox + extX, other.x + oSpan.extX)) * 0.5;
+                    const z1 = oz < other.z ? oz + extZ : oz - extZ;
+                    const z2 = oz < other.z ? other.z - oSpan.extZ : other.z + oSpan.extZ;
+                    bestA = new THREE.Vector3(midX, gy + 0.02, z1);
+                    bestB = new THREE.Vector3(midX, gy + 0.02, z2);
+                  }
+                }
+                if (bestA && bestB) {
+                  addDimSegment(guidesGroup, bestA, bestB, `${Math.round(bestGap * 100)} cm`, 0xb45309, 'gold');
+                }
+              }
+
+              // Golden smart magnetic alignment lines when snapped during active drag
+              if (d && d.id === obj.id) {
+                if (typeof snapAlignRef.current.x === 'number') {
+                  const sx = snapAlignRef.current.x;
+                  const gLine = new THREE.Line(
+                    new THREE.BufferGeometry().setFromPoints([
+                      new THREE.Vector3(sx, 0.032, rm.minZ),
+                      new THREE.Vector3(sx, 0.032, rm.maxZ),
+                    ]),
+                    new THREE.LineBasicMaterial({ color: 0xd97706, depthTest: false, transparent: true, opacity: 0.85 })
+                  );
+                  gLine.raycast = () => {};
+                  guidesGroup.add(gLine);
+                }
+                if (typeof snapAlignRef.current.z === 'number') {
+                  const sz = snapAlignRef.current.z;
+                  const gLine = new THREE.Line(
+                    new THREE.BufferGeometry().setFromPoints([
+                      new THREE.Vector3(rm.minX, 0.032, sz),
+                      new THREE.Vector3(rm.maxX, 0.032, sz),
+                    ]),
+                    new THREE.LineBasicMaterial({ color: 0xd97706, depthTest: false, transparent: true, opacity: 0.85 })
+                  );
+                  gLine.raycast = () => {};
+                  guidesGroup.add(gLine);
+                }
+              }
+            }
           } else {
             selBox.visible = false;
           }
         } else {
           selBox.visible = false;
+        }
+
+        // Rebuild Interactive 2D/3D Laser Tape Measure segments + active hover line
+        clearTransientGroup(measureGroup);
+        for (const seg of measureSegmentsRef.current) {
+          const distCm = Math.round(seg.a.distanceTo(seg.b) * 100);
+          const lbl = distCm >= 100 ? `${(distCm / 100).toFixed(2)} m` : `${distCm} cm`;
+          addDimSegment(measureGroup, seg.a, seg.b, lbl, 0xb45309, 'gold', true);
+        }
+        if (measureModeRef.current && measureAnchorRef.current && measureHoverRef.current) {
+          const a = measureAnchorRef.current;
+          const b = measureHoverRef.current;
+          const distCm = Math.round(a.distanceTo(b) * 100);
+          const lbl = distCm >= 100 ? `${(distCm / 100).toFixed(2)} m` : `${distCm} cm`;
+          addDimSegment(measureGroup, a, b, lbl, 0xd97706, 'gold', true);
         }
 
         if (eng.shadowsDirty) {
@@ -902,7 +1192,7 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
         if (!hostRef.current) return;
         const nw = hostRef.current.clientWidth || window.innerWidth;
         const nh = hostRef.current.clientHeight || window.innerHeight - 100;
-        const dpr = window.innerWidth >= 2200 ? 1.0 : Math.min(window.devicePixelRatio || 1, 1.25);
+        const dpr = window.innerWidth >= 2200 ? 1.0 : Math.min(window.devicePixelRatio || 1, 1.5);
         renderer.setPixelRatio(dpr);
         camera.aspect = nw / Math.max(1, nh);
         camera.updateProjectionMatrix();
@@ -932,6 +1222,11 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
         rayMat.dispose();
         selEdgesGeo.dispose();
         selMat.dispose();
+        clearTransientGroup(guidesGroup);
+        clearTransientGroup(measureGroup);
+        labelTexCache.forEach((t) => t.dispose());
+        labelTexCache.clear();
+        envRT.dispose();
         controls.dispose();
         renderer.dispose();
         engineRef.current = null;
@@ -1108,8 +1403,12 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
     }, [project.sun, project.widthM, project.depthM, project.ceilingM, showSunOrb, cameraMode, archKey]);
 
     useEffect(() => {
+      if (!measureMode) {
+        measureAnchorRef.current = null;
+        measureHoverRef.current = null;
+      }
       engineRef.current?.scheduleRender(false);
-    }, [selection, showGrid, showDoorArcs, project.showCeiling]);
+    }, [selection, showGrid, showDoorArcs, project.showCeiling, measureMode]);
 
     useEffect(() => {
       applyCameraPreset(cameraMode);
@@ -1455,6 +1754,31 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
       return null;
     };
 
+    const pick3DPointForMeasure = (clientX: number, clientY: number): THREE.Vector3 | null => {
+      const eng = engineRef.current;
+      const ray = getRay(clientX, clientY);
+      if (!eng || !ray) return null;
+      const hits = ray.intersectObjects([...eng.objectsRoot.children, ...eng.roomRoot.children], true);
+      for (const h of hits) {
+        let cur: THREE.Object3D | null = h.object;
+        let visible = true;
+        while (cur) {
+          if (!cur.visible) {
+            visible = false;
+            break;
+          }
+          cur = cur.parent;
+        }
+        if (!visible) continue;
+        const pt = h.point.clone();
+        if (camModeRef.current === 'plan') pt.y = 0.04;
+        else pt.y = Math.max(0.03, pt.y);
+        return pt;
+      }
+      const floorHit = raycastPlaneY(clientX, clientY, 0.03);
+      return floorHit ? floorHit.clone() : null;
+    };
+
     const onPointerDownCapture = (e: React.PointerEvent<HTMLDivElement>) => {
       const eng = engineRef.current;
       if (!eng) return;
@@ -1465,6 +1789,7 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
         if (dragRef.current) {
           dragRef.current = null;
           hitObstacleRef.current = false;
+          snapAlignRef.current = {};
         }
         fpsRef.current.looking = false;
         if (camModeRef.current !== 'inside') {
@@ -1476,15 +1801,39 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
 
       pointerDownPosRef.current = { x: e.clientX, y: e.clientY };
 
+      // Interactive 2D/3D Laser Tape Measure click capture
+      if (measureModeRef.current) {
+        const pt = pick3DPointForMeasure(e.clientX, e.clientY);
+        if (pt) {
+          e.stopPropagation();
+          if (!measureAnchorRef.current) {
+            measureAnchorRef.current = pt;
+            measureHoverRef.current = pt.clone();
+            onToast?.('Başlangıç noktası işaretlendi — bitiş noktasına tıklayın.');
+          } else {
+            const distCm = Math.round(measureAnchorRef.current.distanceTo(pt) * 100);
+            if (distCm >= 2) {
+              const nextSegs = [...measureSegmentsRef.current.slice(-11), { a: measureAnchorRef.current.clone(), b: pt.clone() }];
+              measureSegmentsRef.current = nextSegs;
+              onMeasureCountChange?.(nextSegs.length);
+              onToast?.(`Ölçüm: ${distCm >= 100 ? `${(distCm / 100).toFixed(2)} m (${distCm} cm)` : `${distCm} cm`}`);
+            }
+            measureAnchorRef.current = null;
+            measureHoverRef.current = null;
+          }
+          eng.scheduleRender(false);
+          return;
+        }
+      }
+
       const isInside = camModeRef.current === 'inside';
       if (isInside && fpsRef.current.entryAnimRaf) {
         cancelAnimationFrame(fpsRef.current.entryAnimRaf);
         fpsRef.current.entryAnimRaf = 0;
       }
 
-      // In BOTH 3B/2D AND Kapıdan Gez (1st-person) modes: clicking/dragging a furniture piece grabs & moves it!
-      // In Kapıdan Gez, skip unselected flat floor rugs so dragging on open floor still smoothly turns your head 360°!
-      const hitObjId = pickDraggableObjectId(e.clientX, e.clientY, isInside);
+      // In BOTH 3B/2D AND Kapıdan Gez (1st-person) modes: clicking/dragging a furniture piece grabs & moves it (disabled in readOnly presentation mode)!
+      const hitObjId = readOnlyRef.current ? null : pickDraggableObjectId(e.clientX, e.clientY, isInside);
       if (hitObjId) {
         const obj = projectRef.current.objects.find((o) => o.id === hitObjId);
         if (obj) {
@@ -1581,6 +1930,15 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
     };
 
     const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+      if (measureModeRef.current && measureAnchorRef.current) {
+        const pt = pick3DPointForMeasure(e.clientX, e.clientY);
+        if (pt) {
+          measureHoverRef.current = pt;
+          engineRef.current?.scheduleRender(false);
+        }
+        return;
+      }
+
       if (camModeRef.current === 'inside' && fpsRef.current.looking) {
         const dx = e.clientX - fpsRef.current.lastX;
         const dy = e.clientY - fpsRef.current.lastY;
@@ -1732,6 +2090,54 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
       d.lastClientX = e.clientX;
       d.lastClientY = e.clientY;
 
+      // Magnetic Smart Alignment Snap (±6 cm to room center or neighboring furniture centers, skip if Alt is held)
+      snapAlignRef.current = {};
+      if (!e.altKey) {
+        const SNAP_M = 0.06;
+        const rects = getAllRoomRects(p);
+        let rm = rects[0];
+        for (const r of rects) {
+          if (targetX >= r.minX - 0.1 && targetX <= r.maxX + 0.1 && targetZ >= r.minZ - 0.1 && targetZ <= r.maxZ + 0.1) {
+            rm = r;
+            break;
+          }
+        }
+        let bestSnapX: number | undefined;
+        let bestDx = SNAP_M;
+        let bestSnapZ: number | undefined;
+        let bestDz = SNAP_M;
+        if (Math.abs(targetX - rm.cx) < bestDx) {
+          bestDx = Math.abs(targetX - rm.cx);
+          bestSnapX = rm.cx;
+        }
+        if (Math.abs(targetZ - rm.cz) < bestDz) {
+          bestDz = Math.abs(targetZ - rm.cz);
+          bestSnapZ = rm.cz;
+        }
+        for (const other of p.objects) {
+          if (other.id === obj.id || other.lockedParentId === obj.id || obj.lockedParentId === other.id) continue;
+          if (other.x < rm.minX - 0.1 || other.x > rm.maxX + 0.1 || other.z < rm.minZ - 0.1 || other.z > rm.maxZ + 0.1) continue;
+          const dxA = Math.abs(targetX - other.x);
+          const dzA = Math.abs(targetZ - other.z);
+          if (dxA < bestDx) {
+            bestDx = dxA;
+            bestSnapX = other.x;
+          }
+          if (dzA < bestDz) {
+            bestDz = dzA;
+            bestSnapZ = other.z;
+          }
+        }
+        if (bestSnapX !== undefined) {
+          targetX = bestSnapX;
+          snapAlignRef.current.x = bestSnapX;
+        }
+        if (bestSnapZ !== undefined) {
+          targetZ = bestSnapZ;
+          snapAlignRef.current.z = bestSnapZ;
+        }
+      }
+
       // Full 3D surface-aware placement: pillows/lamps/decor automatically climb ON TOP of beds/tables/nightstands,
       // solid furniture slides cleanly along bed/table boundaries (NEVER clips underneath!), and floor drop is automatic!
       const hRes = resolveHorizontalMove3D(
@@ -1791,6 +2197,7 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
       if (d) {
         dragRef.current = null;
         hitObstacleRef.current = false;
+        snapAlignRef.current = {};
         if (engineRef.current) {
           if (camModeRef.current !== 'inside') {
             engineRef.current.controls.enabled = true;
@@ -1845,7 +2252,9 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
     return (
       <div
         ref={hostRef}
-        className="w-full h-full cursor-grab active:cursor-grabbing touch-none select-none"
+        className={`w-full h-full touch-none select-none ${
+          measureMode ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'
+        }`}
         onPointerDownCapture={onPointerDownCapture}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}

@@ -48,6 +48,7 @@ import {
   applyVisualCritiqueFixes,
   getRoomDoorOpenings,
   getRoomExteriorWalls,
+  getRoomWindowOpenings,
   orientPinterestLayoutForRoom,
   resolveMezzaninePlan,
   type SolverWindowSpec,
@@ -1446,9 +1447,9 @@ export const PinterestAIPanel: React.FC<Props> = ({
     const sourceMap = new Map<string, PinterestDetectedObject>();
     ordered.forEach((it) => sourceMap.set(it.id, it));
 
-    // Derive exact window specs (including real sillHeightCm!) so windowsill plants/candles/books snap onto the true 20cm interior sill!
+    // Derive exact window specs (including real sillHeightCm!) for BOTH main & adjacent rooms so upper cabinets never cover glass!
     const solverWindows: SolverWindowSpec[] = (() => {
-      if (!tRoom.isMain) return [];
+      if (!tRoom.isMain) return getRoomWindowOpenings(project, tRoom.id);
       if (replaceExisting && orientedStyle) {
         const winWalls: WallId[] =
           Array.isArray(orientedStyle.windowWalls) && orientedStyle.windowWalls.length > 0
@@ -2213,9 +2214,7 @@ export const PinterestAIPanel: React.FC<Props> = ({
     }
     const built = await buildInstant3DObject(item, itemPhotoUrl, occupied, singleWallCursors, [], { north: [], east: [], south: [], west: [] }, project.ceilingM, getMezzanineBounds(project), project.mezzanine?.enabled ? project.mezzanine : null, tRoom);
     // Run single-item placement through universal surface, windowsill & doorway clearance solver!
-    const roomWindows: SolverWindowSpec[] = tRoom.isMain
-      ? project.windows.map((w) => ({ wall: w.wall, offsetCm: w.offsetCm, widthCm: w.widthCm, sillHeightCm: w.sillHeightCm, hasSill: w.hasSill }))
-      : [];
+    const roomWindows: SolverWindowSpec[] = getRoomWindowOpenings(project, tRoom.id);
     const existingLocal = project.objects
       .filter((o) => o.pinterestItemId !== item.id && isObjInRoomRect(o, tRoom))
       .map((o) => ({ ...o, x: o.x - tRoom.cx, z: o.z - tRoom.cz }));
@@ -2361,9 +2360,7 @@ export const PinterestAIPanel: React.FC<Props> = ({
             halfD: o.depthM * 0.5,
           }));
         const base = await buildInstant3DObject(item, itemPhotoUrl, occupied, { north: [], east: [], south: [], west: [] }, [], { north: [], east: [], south: [], west: [] }, project.ceilingM, getMezzanineBounds(project), project.mezzanine?.enabled ? project.mezzanine : null, tRoom);
-        const roomWindows: SolverWindowSpec[] = tRoom.isMain
-          ? project.windows.map((w) => ({ wall: w.wall, offsetCm: w.offsetCm, widthCm: w.widthCm, sillHeightCm: w.sillHeightCm, hasSill: w.hasSill }))
-          : [];
+        const roomWindows: SolverWindowSpec[] = getRoomWindowOpenings(project, tRoom.id);
         const existingLocal = project.objects
           .filter((o) => o.pinterestItemId !== item.id && isObjInRoomRect(o, tRoom))
           .map((o) => ({ ...o, x: o.x - tRoom.cx, z: o.z - tRoom.cz }));
@@ -3191,6 +3188,20 @@ export const PinterestAIPanel: React.FC<Props> = ({
                 <span>Tekrar Hizala</span>
               </button>
             </div>
+            {roomStyle && (
+              <button
+                type="button"
+                onClick={() => {
+                  const tRoom = getTargetRoomRect();
+                  onApplyRoomStyle(roomStyle, tRoom.id);
+                  onToast(`${tRoom.name} için yalnızca duvar ve zemin renk paleti uygulandı (eşyalar korundu).`);
+                }}
+                className="w-full py-1.5 border border-stone-300 hover:border-stone-950 bg-[#faf9f6] text-stone-800 text-[10px] font-semibold flex items-center justify-center gap-1.5 transition"
+              >
+                <Palette className="w-3 h-3" />
+                <span>Sadece Renk &amp; Malzeme Paletini Uygula</span>
+              </button>
+            )}
           </div>
         </div>
       )}

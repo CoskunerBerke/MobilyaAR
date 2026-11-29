@@ -355,6 +355,39 @@ export function getRoomDoorOpenings(project: ArchRoomProject, targetRoomId: stri
   return doors;
 }
 
+/**
+ * Extracts EVERY physical exterior window on all 4 walls of `targetRoomId`
+ * in exact target-room-local coordinates (matching roomGeometryBuilder.ts 1-to-1 for both main & adjacent rooms!).
+ */
+export function getRoomWindowOpenings(project: ArchRoomProject, targetRoomId: string): SolverWindowSpec[] {
+  if (targetRoomId === 'main') {
+    return (project.windows || []).map((w) => ({
+      wall: w.wall,
+      offsetCm: w.offsetCm,
+      widthCm: w.widthCm,
+      sillHeightCm: w.sillHeightCm,
+      hasSill: w.hasSill,
+    }));
+  }
+  const adj = (project.adjacentRooms || []).find((r) => r.id === targetRoomId);
+  if (!adj || !adj.hasWindow || !adj.windowWall) return [];
+  const extWalls = getRoomExteriorWalls(project, targetRoomId);
+  if (!extWalls.has(adj.windowWall)) return [];
+  const wallLen = adj.windowWall === 'north' || adj.windowWall === 'south' ? adj.widthM : adj.depthM;
+  if (wallLen < 1.6) return [];
+  const winW = Math.min(wallLen - 0.65, adj.roomKind === 'kitchen' ? 1.5 : 1.75);
+  const sillY = adj.roomKind === 'kitchen' ? 1.05 : 0.85;
+  return [
+    {
+      wall: adj.windowWall,
+      offsetCm: Math.round(wallLen * 50),
+      widthCm: Math.round(winW * 100),
+      sillHeightCm: Math.round(sillY * 100),
+      hasSill: true,
+    },
+  ];
+}
+
 /** Returns walls of `targetRoomId` that face the exterior (NOT shared with any neighboring room). */
 export function getRoomExteriorWalls(project: ArchRoomProject, targetRoomId: string): Set<WallId> {
   const T = 0.14;
@@ -1371,6 +1404,126 @@ export function applyArchitecturalRelationships(
           break;
         }
         break;
+      }
+    }
+  }
+
+  // 7.5) HARD EXTERIOR WINDOW GLASS CLEARANCE: keep upper cabinets, tall wardrobes, bookcases, TVs & art off glass!
+  if (windows.length > 0) {
+    const roomW = project.widthM;
+    const roomD = project.depthM;
+    const hw = roomW * 0.5;
+    const hd = roomD * 0.5;
+    const ceilingM = effectiveCeilingM || project.ceilingM;
+    const WINDOW_BLOCKER_KINDS = new Set<ParametricFurnitureKind>([
+      'kitchen_upper_cabinet',
+      'upper_bookcase',
+      'built_in_bookcase',
+      'bookshelf',
+      'wardrobe',
+      'corner_wardrobe',
+      'fridge',
+      'built_in_oven',
+      'kitchen_pantry',
+      'range_hood',
+      'wall_tv',
+      'wall_art',
+      'wall_mirror',
+      'bathroom_mirror',
+      'wall_clock',
+    ]);
+    const wallSpanW = (w: WallId) => (w === 'north' || w === 'south' ? roomW : roomD);
+    const winsOnWall = (w: WallId) => windows.filter((win) => win.wall === w);
+    const doorsOnW = (w: WallId) => doors.filter((d) => d.wall === w);
+
+    for (const obj of result) {
+      if ((obj.floorLevel || 0) !== 0) continue;
+      if (!obj.parametricKind || !WINDOW_BLOCKER_KINDS.has(obj.parametricKind)) continue;
+      const wall = obj.attachedWall;
+      if (!wall) continue;
+      const wallWins = winsOnWall(wall);
+      if (wallWins.length === 0) continue;
+
+      const isNS = wall === 'north' || wall === 'south';
+      const wLen = wallSpanW(wall);
+      const along = isNS ? obj.x : obj.z;
+      const halfSpan = Math.max(0.18, obj.widthM * 0.5);
+      const oMin = along - halfSpan;
+      const oMax = along + halfSpan;
+      const oTop = obj.y + obj.heightM;
+
+      let blockedWin: SolverWindowSpec | null = null;
+      for (const win of wallWins) {
+        const winW = Math.max(0.6, (win.widthCm ?? 150) / 100);
+        const winCenter =
+          typeof win.offsetCm === 'number' ? win.offsetCm / 100 - wLen * 0.5 : 0;
+        const wMin = winCenter - winW * 0.5 - 0.05;
+        const wMax = winCenter + winW * 0.5 + 0.05;
+        const sillM = Math.max(0, (win.sillHeightCm ?? 85) / 100);
+        const winTopM = Math.min(ceilingM - 0.15, sillM + 1.65);
+        if (oMax > wMin && oMin < wMax && oTop > sillM + 0.08 && obj.y < winTopM - 0.06) {
+          blockedWin = win;
+          break;
+        }
+      }
+      if (!blockedWin) continue;
+
+      // Build clear horizontal segments along this wall avoiding BOTH windows & doors
+      const blockedIntervals: Array<[number, number]> = [];
+      for (const win of wallWins) {
+        const winW = Math.max(0.6, (win.widthCm ?? 150) / 100);
+        const wc = typeof win.offsetCm === 'number' ? win.offsetCm / 100 - wLen * 0.5 : 0;
+        blockedIntervals.push([wc - winW * 0.5 - 0.06, wc + winW * 0.5 + 0.06]);
+      }
+      for (const dr of doorsOnW(wall)) {
+        blockedIntervals.push([dr.centerAlongM - dr.widthM * 0.5 - 0.1, dr.centerAlongM + dr.widthM * 0.5 + 0.1]);
+      }
+      blockedIntervals.sort((a, b) => a[0] - b[0]);
+
+      const halfWLen = wLen * 0.5 - 0.1;
+      const freeSegs: Array<[number, number]> = [];
+      let cursor = -halfWLen;
+      for (const [b0, b1] of blockedIntervals) {
+        if (b0 > cursor + 0.45) freeSegs.push([cursor, Math.min(halfWLen, b0)]);
+        cursor = Math.max(cursor, b1);
+      }
+      if (halfWLen > cursor + 0.45) freeSegs.push([cursor, halfWLen]);
+
+      // 7.5a) Slide neatly into a clear segment beside the window on the same wall
+      const bestSameWall = freeSegs
+        .filter(([a, b]) => b - a >= Math.min(obj.widthM, 0.58))
+        .sort((a, b) => b[1] - b[0] - (a[1] - a[0]))[0];
+
+      if (bestSameWall) {
+        const segLen = bestSameWall[1] - bestSameWall[0];
+        if (obj.widthM > segLen - 0.04) {
+          obj.widthM = Number(Math.max(0.5, segLen - 0.04).toFixed(2));
+          obj.dimensionsCm = `${Math.round(obj.widthM * 100)} × ${Math.round(obj.depthM * 100)} × ${Math.round(obj.heightM * 100)} cm`;
+        }
+        const half = obj.widthM * 0.5;
+        const clamped = Math.max(bestSameWall[0] + half, Math.min(bestSameWall[1] - half, along));
+        if (isNS) obj.x = Number(clamped.toFixed(3));
+        else obj.z = Number(clamped.toFixed(3));
+        continue;
+      }
+
+      // 7.5b) If no space beside the window, move high/upper piece onto the best window-free & door-free solid wall
+      const altWall = (['north', 'east', 'south', 'west'] as WallId[])
+        .filter((w) => w !== wall && winsOnWall(w).length === 0 && doorsOnW(w).length === 0)
+        .sort((a, b) => wallSpanW(b) - wallSpanW(a))[0];
+
+      if (altWall) {
+        const altSpan = wallSpanW(altWall);
+        if (obj.widthM > altSpan - 0.24) {
+          obj.widthM = Number(Math.max(0.55, altSpan - 0.24).toFixed(2));
+          obj.dimensionsCm = `${Math.round(obj.widthM * 100)} × ${Math.round(obj.depthM * 100)} × ${Math.round(obj.heightM * 100)} cm`;
+        }
+        const { rot } = wallForwardVector(altWall);
+        const inset = obj.depthM * 0.5 + 0.025;
+        obj.attachedWall = altWall;
+        obj.rot = rot;
+        obj.x = altWall === 'west' ? -hw + inset : altWall === 'east' ? hw - inset : 0;
+        obj.z = altWall === 'north' ? -hd + inset : altWall === 'south' ? hd - inset : 0;
       }
     }
   }

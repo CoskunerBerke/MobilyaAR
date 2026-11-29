@@ -5,9 +5,15 @@ import App from './App';
 
 const ArchitecturalStudioPage = lazy(() => import('./architect/ArchitecturalStudioPage'));
 const AdminPanelPage = lazy(() => import('./admin/AdminPanelPage'));
+const ClientPresentationPage = lazy(() => import('./architect/ClientPresentationPage'));
 
 function getNormalizedPath(): string {
   return window.location.pathname.replace(/\/+$/, '').toLowerCase();
+}
+
+function getPresentationShareId(): string | null {
+  const m = window.location.pathname.match(/^\/sunum\/([a-zA-Z0-9_-]+)\/?$/);
+  return m ? m[1] : null;
 }
 
 function isAdminRoute(): boolean {
@@ -22,7 +28,8 @@ function isArchitecturalStudioRoute(): boolean {
 }
 
 const isAdmin = isAdminRoute();
-const isArchRoute = !isAdmin && isArchitecturalStudioRoute();
+const shareId = !isAdmin ? getPresentationShareId() : null;
+const isArchRoute = !isAdmin && !shareId && isArchitecturalStudioRoute();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
@@ -35,6 +42,16 @@ createRoot(document.getElementById('root')!).render(
         }
       >
         <AdminPanelPage />
+      </Suspense>
+    ) : shareId ? (
+      <Suspense
+        fallback={
+          <div className="h-[100dvh] w-full flex items-center justify-center bg-[#f6f5f1] text-stone-800 text-xs font-mono">
+            Canlı 3B müşteri sunumu yükleniyor...
+          </div>
+        }
+      >
+        <ClientPresentationPage shareId={shareId} />
       </Suspense>
     ) : isArchRoute ? (
       <Suspense
