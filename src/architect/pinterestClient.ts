@@ -190,7 +190,15 @@ function normTr(s: string): string {
  * so the entire Pinterest room can assemble instantaneously in 3D with zero failures.
  */
 export function resolvePinterestArchetype(item: PinterestDetectedObject): ParametricFurnitureKind {
+  const nameNorm = normTr(item.nameTr);
   const t = normTr(`${item.nameTr} ${item.category} ${item.visualDescriptionEn}`);
+  // Guard: if the Turkish title itself is a throw pillow/cushion (even if visualDescriptionEn mentions "on bench/sofa/bed"), NEVER turn it into a bench/sofa!
+  if (
+    /kirlent|yastik|throw.*pillow|accent.*pillow|\bpillow\b/.test(nameNorm) &&
+    !/koltuk|kanepe|sedir|yatak|baza|bench|sofa|bed/.test(nameNorm)
+  ) {
+    return 'throw_pillow';
+  }
   // Universal high-precision semantic guards that override common Vision misclassifications!
   if (/duvar.*saat|\bsaat\b|wall.*clock|\bclock\b/.test(t) && !/masa.*saat|alarm/.test(t)) return 'wall_clock';
   if (/davlumbaz|aspirator|range.*hood|extractor.*hood|cooker.*hood/.test(t)) return 'range_hood';
