@@ -4146,89 +4146,92 @@ export const ArchitecturalStudioPage: React.FC = () => {
           {/* Always-Visible Multi-Room Switcher, Room Delete, Reset-All & Multi-Room V-Ray Render Strip */}
           {!tvPresentationMode && (
             <div className="relative z-20 h-10 bg-white/95 border-b border-stone-200 px-2.5 flex items-center justify-between gap-2 shrink-0">
-              <div className="flex items-center gap-1 overflow-x-auto no-scrollbar min-w-0 py-1">
-                {/* Primary Room (01) Tab + Individual Delete */}
-                <div
-                  className={`inline-flex items-stretch border shrink-0 transition ${
-                    activeRoomId === 'main'
-                      ? 'border-stone-950 bg-stone-950 text-white'
-                      : 'border-stone-200 bg-[#faf9f6] hover:border-stone-950 text-stone-800'
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => selectActiveRoom('main', 'eye')}
-                    className="px-2 py-1 text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap"
-                    title={`${mainRoomName} (${project.widthM.toFixed(1)}×${project.depthM.toFixed(1)} m) — odaklanmak için tıklayın`}
-                  >
-                    <span className="font-mono text-[9px] opacity-70">01</span>
-                    <span>{mainRoomName}</span>
-                    <span className="font-mono text-[9px] opacity-70 hidden xl:inline">
-                      {project.widthM.toFixed(1)}×{project.depthM.toFixed(1)}m
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleDeleteRoom('main');
-                    }}
-                    className={`px-1.5 flex items-center justify-center border-l transition ${
+              <div className="flex items-center gap-1 min-w-0 flex-1">
+                <div className="flex items-center gap-1 overflow-x-auto no-scrollbar min-w-0 py-1">
+                  {/* Primary Room (01) Tab + Individual Delete */}
+                  <div
+                    className={`inline-flex items-stretch border shrink-0 transition ${
                       activeRoomId === 'main'
-                        ? 'border-white/20 text-white/70 hover:bg-red-700 hover:text-white'
-                        : 'border-stone-200 text-stone-400 hover:bg-red-700 hover:text-white'
+                        ? 'border-stone-950 bg-stone-950 text-white'
+                        : 'border-stone-200 bg-[#faf9f6] hover:border-stone-950 text-stone-800'
                     }`}
-                    title={totalRoomCount > 1 ? `${mainRoomName} odasını sil` : `${mainRoomName} odasını sıfırla`}
-                    aria-label={`${mainRoomName} odasını sil`}
                   >
-                    <X className="w-3 h-3" />
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => selectActiveRoom('main', 'eye')}
+                      className="px-2 py-1 text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap"
+                      title={`${mainRoomName} (${project.widthM.toFixed(1)}×${project.depthM.toFixed(1)} m) — odaklanmak için tıklayın`}
+                    >
+                      <span className="font-mono text-[9px] opacity-70">01</span>
+                      <span>{mainRoomName}</span>
+                      <span className="font-mono text-[9px] opacity-70 hidden 2xl:inline">
+                        {project.widthM.toFixed(1)}×{project.depthM.toFixed(1)}m
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDeleteRoom('main');
+                      }}
+                      className={`px-1.5 flex items-center justify-center border-l transition ${
+                        activeRoomId === 'main'
+                          ? 'border-white/20 text-white/70 hover:bg-red-700 hover:text-white'
+                          : 'border-stone-200 text-stone-400 hover:bg-red-700 hover:text-white'
+                      }`}
+                      title={totalRoomCount > 1 ? `${mainRoomName} odasını sil` : `${mainRoomName} odasını sıfırla`}
+                      aria-label={`${mainRoomName} odasını sil`}
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+
+                  {/* Adjacent Rooms (02, 03, ...) Tabs + Individual Delete */}
+                  {(project.adjacentRooms || []).map((rm, idx) => {
+                    const isAct = activeRoomId === rm.id;
+                    return (
+                      <div
+                        key={rm.id}
+                        className={`inline-flex items-stretch border shrink-0 transition ${
+                          isAct
+                            ? 'border-stone-950 bg-stone-950 text-white'
+                            : 'border-stone-200 bg-[#faf9f6] hover:border-stone-950 text-stone-800'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => selectActiveRoom(rm.id, 'eye')}
+                          className="px-2 py-1 text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap"
+                          title={`${rm.name} (${rm.widthM.toFixed(1)}×${rm.depthM.toFixed(1)} m) — odaklanmak için tıklayın`}
+                        >
+                          <span className="font-mono text-[9px] opacity-70">{String(idx + 2).padStart(2, '0')}</span>
+                          <span>{rm.name}</span>
+                          <span className="font-mono text-[9px] opacity-70 hidden 2xl:inline">
+                            {rm.widthM.toFixed(1)}×{rm.depthM.toFixed(1)}m
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDeleteRoom(rm.id);
+                          }}
+                          className={`px-1.5 flex items-center justify-center border-l transition ${
+                            isAct
+                              ? 'border-white/20 text-white/70 hover:bg-red-700 hover:text-white'
+                              : 'border-stone-200 text-stone-400 hover:bg-red-700 hover:text-white'
+                          }`}
+                          title={`${rm.name} odasını sil`}
+                          aria-label={`${rm.name} odasını sil`}
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
 
-                {/* Adjacent Rooms (02, 03, ...) Tabs + Individual Delete */}
-                {(project.adjacentRooms || []).map((rm, idx) => {
-                  const isAct = activeRoomId === rm.id;
-                  return (
-                    <div
-                      key={rm.id}
-                      className={`inline-flex items-stretch border shrink-0 transition ${
-                        isAct
-                          ? 'border-stone-950 bg-stone-950 text-white'
-                          : 'border-stone-200 bg-[#faf9f6] hover:border-stone-950 text-stone-800'
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => selectActiveRoom(rm.id, 'eye')}
-                        className="px-2 py-1 text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap"
-                        title={`${rm.name} (${rm.widthM.toFixed(1)}×${rm.depthM.toFixed(1)} m) — odaklanmak için tıklayın`}
-                      >
-                        <span className="font-mono text-[9px] opacity-70">{String(idx + 2).padStart(2, '0')}</span>
-                        <span>{rm.name}</span>
-                        <span className="font-mono text-[9px] opacity-70 hidden xl:inline">
-                          {rm.widthM.toFixed(1)}×{rm.depthM.toFixed(1)}m
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleDeleteRoom(rm.id);
-                        }}
-                        className={`px-1.5 flex items-center justify-center border-l transition ${
-                          isAct
-                            ? 'border-white/20 text-white/70 hover:bg-red-700 hover:text-white'
-                            : 'border-stone-200 text-stone-400 hover:bg-red-700 hover:text-white'
-                        }`}
-                        title={`${rm.name} odasını sil`}
-                        aria-label={`${rm.name} odasını sil`}
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
-                    </div>
-                  );
-                })}
-
+                {/* Always-visible pinned "+ Yeni Oda" & "Tümünü Sil" actions (never clipped when 3+ rooms scroll) */}
                 <button
                   type="button"
                   onClick={() => {
@@ -4287,7 +4290,7 @@ export const ArchitecturalStudioPage: React.FC = () => {
                   title="Sadece seçili odayı göz hizasından V-Ray renderla"
                 >
                   <Camera className="w-3 h-3" />
-                  <span className="hidden sm:inline">Bu Odayı Renderla</span>
+                  <span className="hidden md:inline">Bu Odayı Renderla</span>
                 </button>
                 {totalRoomCount > 1 && (
                   <button
