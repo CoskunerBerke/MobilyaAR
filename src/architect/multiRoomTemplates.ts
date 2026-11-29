@@ -1,6 +1,7 @@
 import type { Product } from '../lib/products';
 import {
   createDefaultArchitectProject,
+  getMainRoomName,
   type ArchAdjacentRoom,
   type ArchPlacedObject,
   type ArchRoomProject,
@@ -825,5 +826,383 @@ export function buildApartmentPreset(preset: ApartmentPresetId, catalogProducts:
     projectName: preset === '3+1' ? '3+1 Tam Daire Planı (117 m²)' : '2+1 Daire Planı (94 m²)',
     adjacentRooms: rooms,
     objects: [...cleanBase.objects, ...extraObjects],
+  };
+}
+
+/**
+ * Finds which room ('main' or adjacentRoom.id) owns a world-space point (x, z).
+ * Prevents accidental cross-room furniture deletion near shared doorways.
+ */
+export function findOwningRoomId(project: ArchRoomProject, x: number, z: number): string {
+  const hw = project.widthM * 0.5;
+  const hd = project.depthM * 0.5;
+  if (x >= -hw && x <= hw && z >= -hd && z <= hd) return 'main';
+
+  const adj = project.adjacentRooms || [];
+  for (const r of adj) {
+    const rhw = r.widthM * 0.5;
+    const rhd = r.depthM * 0.5;
+    if (x >= r.centerXM - rhw && x <= r.centerXM + rhw && z >= r.centerZM - rhd && z <= r.centerZM + rhd) {
+      return r.id;
+    }
+  }
+
+  // Fallback for items slightly outside wall thickness: assign to nearest room center
+  let bestId = 'main';
+  let bestDist = x * x + z * z;
+  for (const r of adj) {
+    const dx = x - r.centerXM;
+    const dz = z - r.centerZM;
+    const d2 = dx * dx + dz * dz;
+    if (d2 < bestDist) {
+      bestDist = d2;
+      bestId = r.id;
+    }
+  }
+  return bestId;
+}
+
+/**
+ * Creates a completely clean, empty single room (zero extra rooms, zero furniture, zero columns/beams/wallZones)
+ * so the user can wipe everything and design from scratch immediately.
+ */
+export function createBlankEmptyProject(opts?: {
+  widthM?: number;
+  depthM?: number;
+  ceilingM?: number;
+  roomName?: string;
+}): ArchRoomProject {
+  const base = createDefaultArchitectProject([]);
+  const w = opts?.widthM ?? 5.0;
+  const d = opts?.depthM ?? 4.4;
+  const h = opts?.ceilingM ?? 2.85;
+  const roomName = (opts?.roomName || '').trim() || 'Ana Salon';
+  return {
+    ...base,
+    projectName: 'Yeni Boş Proje',
+    mainRoomName: roomName,
+    widthM: w,
+    depthM: d,
+    ceilingM: h,
+    mezzanine: undefined,
+    adjacentRooms: [],
+    wallZones: [],
+    columns: [],
+    beams: [],
+    curtainCoves: [],
+    objects: [],
+    walls: {
+      north: { colorHex: '#f3f1eb', pattern: 'smooth', brandLabel: 'Filli Boya FB-1088 · Lületaşı' },
+      south: { colorHex: '#f3f1eb', pattern: 'smooth', brandLabel: 'Filli Boya FB-1088 · Lületaşı' },
+      west: { colorHex: '#f3f1eb', pattern: 'smooth', brandLabel: 'Filli Boya FB-1088 · Lületaşı' },
+      east: { colorHex: '#f3f1eb', pattern: 'smooth', brandLabel: 'Filli Boya FB-1088 · Lületaşı' },
+    },
+    windows: [
+      {
+        id: `win-blank-${Date.now().toString(36)}`,
+        wall: 'north',
+        kind: 'double',
+        offsetCm: Math.round((w * 100) / 2),
+        widthCm: Math.min(220, Math.round(w * 46)),
+        heightCm: 205,
+        sillHeightCm: 45,
+        frameColorHex: '#26282c',
+        hasSill: true,
+        curtainStyle: 'none',
+        curtainColorHex: '#d9d1c3',
+        curtainOpenRatio: 0.75,
+      },
+    ],
+    doors: [
+      {
+        id: `door-blank-${Date.now().toString(36)}`,
+        wall: 'south',
+        kind: 'single',
+        offsetCm: Math.min(Math.round(w * 25), Math.round(w * 100 - 110)),
+        widthCm: 95,
+        heightCm: 215,
+        swing: 'inward',
+        hinge: 'left',
+        openAngleDeg: 35,
+        colorHex: '#f4f2ec',
+        handleColorHex: '#232325',
+        panelStyle: 'modern',
+        brandLabel: 'Kastamonu Doorpan DP202 · Beyaz',
+      },
+    ],
+  };
+}
+
+/**
+ * Removes all furniture from all rooms while preserving every room's walls, passages, windows, and materials.
+ */
+export function clearAllFurnitureInProject(project: ArchRoomProject): ArchRoomProject {
+  return {
+    ...project,
+    objects: [],
+  };
+}
+
+/**
+ * Removes all furniture inside a single specified room ('main' or adjacentRoom.id).
+ */
+export function clearRoomFurniture(project: ArchRoomProject, roomId: string): ArchRoomProject {
+  return {
+    ...project,
+    objects: project.objects.filter((o) => findOwningRoomId(project, o.x, o.z) !== roomId),
+  };
+}
+
+/**
+ * Deletes ANY single room ('main' OR any adjacentRoom.id) cleanly:
+ * - Deleting an adjacent room removes it (plus any child rooms attached only to it) and their furniture.
+ * - Deleting 'main' when it is the only room resets to a clean blank single room.
+ * - Deleting 'main' when other rooms exist promotes the first connected adjacent room to become the new 'main',
+ *   rebases all coordinates cleanly, and smoothly slides any sibling rooms to attach flush to the new 'main'
+ *   so zero rooms or furniture are left floating!
+ */
+export function removeRoomFromProject(
+  project: ArchRoomProject,
+  roomId: string
+): {
+  project: ArchRoomProject;
+  removedNames: string[];
+  nextActiveRoomId: string;
+  wasResetBlank: boolean;
+} {
+  const adj = project.adjacentRooms || [];
+
+  // Case 1: Deleting an adjacent room
+  if (roomId !== 'main') {
+    const target = adj.find((r) => r.id === roomId);
+    if (!target) {
+      return { project, removedNames: [], nextActiveRoomId: 'main', wasResetBlank: false };
+    }
+    const toRemoveIds = new Set<string>([roomId]);
+    let grew = true;
+    while (grew) {
+      grew = false;
+      for (const r of adj) {
+        if (!toRemoveIds.has(r.id) && toRemoveIds.has(r.parentRoomId)) {
+          toRemoveIds.add(r.id);
+          grew = true;
+        }
+      }
+    }
+    const removedNames = adj.filter((r) => toRemoveIds.has(r.id)).map((r) => r.name);
+    const remainingAdj = adj.filter((r) => !toRemoveIds.has(r.id));
+    const remainingObjs = project.objects.filter((o) => !toRemoveIds.has(findOwningRoomId(project, o.x, o.z)));
+    const nextActiveRoomId =
+      target.parentRoomId !== 'main' && remainingAdj.some((r) => r.id === target.parentRoomId)
+        ? target.parentRoomId
+        : 'main';
+
+    return {
+      project: {
+        ...project,
+        adjacentRooms: remainingAdj,
+        objects: remainingObjs,
+      },
+      removedNames,
+      nextActiveRoomId,
+      wasResetBlank: false,
+    };
+  }
+
+  // Case 2: Deleting 'main' when it is the ONLY room -> reset to a blank room
+  const oldMainName = getMainRoomName(project);
+  if (adj.length === 0) {
+    return {
+      project: createBlankEmptyProject({ widthM: project.widthM, depthM: project.depthM, ceilingM: project.ceilingM }),
+      removedNames: [oldMainName],
+      nextActiveRoomId: 'main',
+      wasResetBlank: true,
+    };
+  }
+
+  // Case 3: Deleting 'main' when other rooms exist -> promote first connected room to 'main'
+  const nextMain = adj.find((r) => r.parentRoomId === 'main') || adj[0];
+  const ownerByObjId = new Map<string, string>();
+  for (const o of project.objects) {
+    ownerByObjId.set(o.id, findOwningRoomId(project, o.x, o.z));
+  }
+
+  const baseDx = -nextMain.centerXM;
+  const baseDz = -nextMain.centerZM;
+  const T = 0.18;
+
+  // Map roomId -> translation (dx, dz) to apply to that room AND all objects inside it
+  const shiftByRoomId = new Map<string, { dx: number; dz: number }>();
+  shiftByRoomId.set(nextMain.id, { dx: baseDx, dz: baseDz });
+
+  // Identify descendants of nextMain (keep exact relative offset from nextMain)
+  const inNextMainSubtree = new Set<string>([nextMain.id]);
+  let expanded = true;
+  while (expanded) {
+    expanded = false;
+    for (const r of adj) {
+      if (!inNextMainSubtree.has(r.id) && inNextMainSubtree.has(r.parentRoomId)) {
+        inNextMainSubtree.add(r.id);
+        shiftByRoomId.set(r.id, { dx: baseDx, dz: baseDz });
+        expanded = true;
+      }
+    }
+  }
+
+  // Track which walls of the promoted new 'main' are already occupied by its own children
+  const usedMainWalls = new Set<WallId>();
+  for (const r of adj) {
+    if (r.id !== nextMain.id && r.parentRoomId === nextMain.id) {
+      usedMainWalls.add(r.attachedSide);
+    }
+  }
+
+  // Any remaining rooms that were direct children of old 'main' get re-attached cleanly to free walls of new 'main'
+  const updatedAdj: ArchAdjacentRoom[] = [];
+  const otherMainChildren = adj.filter((r) => r.id !== nextMain.id && r.parentRoomId === 'main');
+  const reattachedMap = new Map<string, ArchAdjacentRoom>();
+
+  const pickFreeWall = (preferred: WallId): WallId => {
+    const order: WallId[] = [preferred, oppositeWall(nextMain.attachedSide), 'west', 'east', 'south', 'north'];
+    for (const w of order) {
+      if (!usedMainWalls.has(w)) {
+        usedMainWalls.add(w);
+        return w;
+      }
+    }
+    return preferred;
+  };
+
+  for (const sib of otherMainChildren) {
+    const targetWall = pickFreeWall(sib.attachedSide);
+    let newCx = 0;
+    let newCz = 0;
+    if (targetWall === 'east') {
+      newCx = Number((nextMain.widthM * 0.5 + T + sib.widthM * 0.5).toFixed(2));
+    } else if (targetWall === 'west') {
+      newCx = Number(-(nextMain.widthM * 0.5 + T + sib.widthM * 0.5).toFixed(2));
+    } else if (targetWall === 'south') {
+      newCz = Number((nextMain.depthM * 0.5 + T + sib.depthM * 0.5).toFixed(2));
+    } else {
+      newCz = Number(-(nextMain.depthM * 0.5 + T + sib.depthM * 0.5).toFixed(2));
+    }
+    const dx = newCx - sib.centerXM;
+    const dz = newCz - sib.centerZM;
+    shiftByRoomId.set(sib.id, { dx, dz });
+    reattachedMap.set(sib.id, {
+      ...sib,
+      parentRoomId: 'main',
+      attachedSide: targetWall,
+      centerXM: newCx,
+      centerZM: newCz,
+    });
+    // Propagate exact same shift to any descendants of this sibling
+    const sibSubtree = new Set<string>([sib.id]);
+    let grew = true;
+    while (grew) {
+      grew = false;
+      for (const r of adj) {
+        if (!sibSubtree.has(r.id) && sibSubtree.has(r.parentRoomId)) {
+          sibSubtree.add(r.id);
+          shiftByRoomId.set(r.id, { dx, dz });
+          grew = true;
+        }
+      }
+    }
+  }
+
+  for (const r of adj) {
+    if (r.id === nextMain.id) continue;
+    const reattached = reattachedMap.get(r.id);
+    if (reattached) {
+      updatedAdj.push(reattached);
+      continue;
+    }
+    const sh = shiftByRoomId.get(r.id) || { dx: baseDx, dz: baseDz };
+    updatedAdj.push({
+      ...r,
+      parentRoomId: r.parentRoomId === nextMain.id ? 'main' : r.parentRoomId,
+      centerXM: Number((r.centerXM + sh.dx).toFixed(2)),
+      centerZM: Number((r.centerZM + sh.dz).toFixed(2)),
+    });
+  }
+
+  // Shift all surviving objects with their owning room
+  const nextObjects = project.objects
+    .filter((o) => ownerByObjId.get(o.id) !== 'main')
+    .map((o) => {
+      const ownerId = ownerByObjId.get(o.id) || nextMain.id;
+      const sh = shiftByRoomId.get(ownerId) || { dx: baseDx, dz: baseDz };
+      return {
+        ...o,
+        x: Number((o.x + sh.dx).toFixed(3)),
+        z: Number((o.z + sh.dz).toFixed(3)),
+      };
+    });
+
+  // Build sensible exterior window / door on unused exterior walls of the promoted 'main' room
+  const wallStyle = {
+    colorHex: nextMain.wallColorHex,
+    pattern: nextMain.wallPattern,
+    brandLabel: nextMain.wallBrandLabel,
+  };
+  const winWallCandidates: WallId[] = [
+    ...(nextMain.windowWall ? [nextMain.windowWall] : []),
+    'north',
+    'east',
+    'west',
+    'south',
+  ];
+  const winWall = winWallCandidates.find((w) => !usedMainWalls.has(w)) || null;
+  const winSpanCm = winWall === 'west' || winWall === 'east' ? nextMain.depthM * 100 : nextMain.widthM * 100;
+  const nextWindows =
+    nextMain.hasWindow !== false && winWall
+      ? [
+          {
+            id: `win-prom-${Date.now().toString(36)}`,
+            wall: winWall,
+            kind: 'double' as const,
+            offsetCm: Math.round(winSpanCm * 0.5),
+            widthCm: Math.min(200, Math.round(winSpanCm * 0.48)),
+            heightCm: 185,
+            sillHeightCm: 55,
+            frameColorHex: '#26282c',
+            hasSill: true,
+            curtainStyle: 'none' as const,
+            curtainColorHex: '#d9d1c3',
+            curtainOpenRatio: 0.72,
+          },
+        ]
+      : [];
+
+  return {
+    project: {
+      ...project,
+      mainRoomName: nextMain.name,
+      widthM: nextMain.widthM,
+      depthM: nextMain.depthM,
+      floorMaterial: nextMain.floorMaterial,
+      floorTintHex: nextMain.floorTintHex,
+      floorBrandLabel: nextMain.floorBrandLabel,
+      baseboardColorHex: nextMain.baseboardColorHex,
+      walls: {
+        north: { ...wallStyle },
+        south: { ...wallStyle },
+        west: { ...wallStyle },
+        east: { ...wallStyle },
+      },
+      wallZones: [],
+      columns: [],
+      beams: [],
+      curtainCoves: [],
+      mezzanine: undefined,
+      windows: nextWindows,
+      doors: [],
+      adjacentRooms: updatedAdj,
+      objects: nextObjects,
+    },
+    removedNames: [oldMainName],
+    nextActiveRoomId: 'main',
+    wasResetBlank: false,
   };
 }

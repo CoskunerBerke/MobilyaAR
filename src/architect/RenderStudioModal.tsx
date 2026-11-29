@@ -6,8 +6,10 @@ import {
   Columns,
   Download,
   Eye,
+  Home,
   Image as ImageIcon,
   Layers,
+  LayoutGrid,
   Loader2,
   Moon,
   Sparkles,
@@ -17,7 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { generatePhotorealRender, getSavedGeminiKey, isGeminiQuotaZeroError } from './pinterestClient';
-import type { ArchRoomProject } from './types';
+import { getMainRoomName, type ArchRoomProject } from './types';
 
 export interface StudioRenderItem {
   id: string;
@@ -39,6 +41,8 @@ export interface RenderStudioLaunchOpts {
   angle?: 'current' | 'corner' | 'eye';
   referencePhoto?: { id: string; label: string; dataUrl: string } | null;
   autoStart?: boolean;
+  /** When true, immediately launches simultaneous parallel V-Ray rendering for ALL rooms in the project */
+  autoStartAllRooms?: boolean;
 }
 
 interface Props {
@@ -49,6 +53,7 @@ interface Props {
   onAddRender: (item: StudioRenderItem) => void;
   onDeleteRender: (id: string) => void;
   onFocusRoom: (roomId: string, angle: 'corner' | 'eye') => void;
+  onResetHouseCamera?: () => void;
   onCaptureViewport: () => string | null;
   onOpen3dsMaxExport?: () => void;
   onClose: () => void;
@@ -94,6 +99,7 @@ export const RenderStudioModal: React.FC<Props> = ({
   onAddRender,
   onDeleteRender,
   onFocusRoom,
+  onResetHouseCamera,
   onCaptureViewport,
   onOpen3dsMaxExport,
   onClose,
@@ -103,7 +109,7 @@ export const RenderStudioModal: React.FC<Props> = ({
     const list = [
       {
         id: 'main',
-        name: 'Ana Salon',
+        name: getMainRoomName(project),
         dims: `${project.widthM.toFixed(1)}×${project.depthM.toFixed(1)} m`,
       },
     ];
@@ -115,7 +121,7 @@ export const RenderStudioModal: React.FC<Props> = ({
       });
     }
     return list;
-  }, [project.widthM, project.depthM, project.adjacentRooms]);
+  }, [project.mainRoomName, project.widthM, project.depthM, project.adjacentRooms]);
 
   const [targetRoomId, setTargetRoomId] = useState<string>('current');
   const [cameraAngle, setCameraAngle] = useState<'corner' | 'eye'>('eye');
@@ -123,11 +129,15 @@ export const RenderStudioModal: React.FC<Props> = ({
   const [presetId, setPresetId] = useState<string>('daylight');
   const [customNote, setCustomNote] = useState<string>('');
   const [activeRenderId, setActiveRenderId] = useState<string | null>(null);
-  const [compareMode, setCompareMode] = useState<'split' | 'render' | '3d' | 'ref'>('split');
+  const [compareMode, setCompareMode] = useState<'split' | 'render' | '3d' | 'ref' | 'grid'>('split');
   const [splitPct, setSplitPct] = useState<number>(52);
   const [busyMsg, setBusyMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [batchProgress, setBatchProgress] = useState<{ cur: number; total: number } | null>(null);
+  const [batchStatuses, setBatchStatuses] = useState<
+    Array<{ roomId: string; name: string; status: 'capturing' | 'rendering' | 'done' | 'error'; error?: string }>
+  >([]);
+  const [includeWholeHouseInBatch, setIncludeWholeHouseInBatch] = useState<boolean>(false);
 
   const sliderRef = useRef<HTMLDivElement | null>(null);
   const draggingRef = useRef(false);
@@ -139,7 +149,9 @@ export const RenderStudioModal: React.FC<Props> = ({
       return;
     }
     setErrorMsg(null);
-    if (launchOpts?.roomId) {
+    if (launchOpts?.autoStartAllRooms && rooms.length > 1) {
+      setTargetRoomId('all');
+    } else if (launchOpts?.roomId) {
       setTargetRoomId(launchOpts.roomId);
     } else {
       setTargetRoomId('current');
@@ -168,12 +180,57 @@ export const RenderStudioModal: React.FC<Props> = ({
 
   const waitFrames = () =>
     new Promise<void>((resolve) => {
-      requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 110)));
+      requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 130)));
     });
 
   const buildRoomSummary = (roomId: string) => {
+    if (roomId === 'house') {
+      const names = rooms.map((r) => `${r.name} (${r.dims})`).join(', ');
+      return `Multi-room architectural cutaway overview of ${rooms.length} connected rooms: ${names}, ceiling ${project.ceilingM.toFixed(2)}m, ${project.objects.length} total furniture items, sun hour ${project.sun.hour.toFixed(1)}.`;
+    }
     const r = rooms.find((x) => x.id === roomId) || rooms[0];
     return `${r.name} (${r.dims}, ceiling ${project.ceilingM.toFixed(2)}m), ${project.windows.length} windows, ${project.doors.length} doors, ${project.curtainCoves.length} LED coves, ${project.objects.length} furniture items, sun hour ${project.sun.hour.toFixed(1)}.`;
+  };
+
+  const renderCapturedSnapshot = async (opts: {
+    roomId: string;
+    roomLabel: string;
+    angle: 'current' | 'corner' | 'eye';
+    snapshotDataUrl: string;
+    refPhoto?: { id: string; label: string; dataUrl: string } | null;
+    autoSelect?: boolean;
+  }): Promise<StudioRenderItem> => {
+    const styleNote = [activePreset.note, customNote.trim()].filter(Boolean).join(' ');
+    const transferRefUrl = usePinterestTransfer && opts.refPhoto?.dataUrl ? opts.refPhoto.dataUrl : undefined;
+    const res = await generatePhotorealRender({
+      snapshotDataUrl: opts.snapshotDataUrl,
+      referencePhotoDataUrl: transferRefUrl,
+      styleNote,
+      roomSummary: buildRoomSummary(opts.roomId === 'current' ? 'main' : opts.roomId),
+      geminiKey: getSavedGeminiKey(),
+    });
+
+    const item: StudioRenderItem = {
+      id: `ren-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      label: opts.roomLabel,
+      roomId: opts.roomId,
+      angle: opts.angle,
+      presetId: activePreset.id,
+      presetLabel: activePreset.short,
+      snapshotDataUrl: opts.snapshotDataUrl,
+      renderImageDataUrl: res.renderImageDataUrl,
+      referencePhotoUrl: opts.refPhoto?.dataUrl,
+      referencePhotoLabel: opts.refPhoto?.label,
+      model: res.model || 'Gemini Image',
+      createdAt: new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }),
+    };
+    onAddRender(item);
+    if (opts.autoSelect !== false) {
+      setActiveRenderId(item.id);
+      setCompareMode('split');
+      setSplitPct(50);
+    }
+    return item;
   };
 
   const renderSingleTarget = async (
@@ -181,7 +238,10 @@ export const RenderStudioModal: React.FC<Props> = ({
     angle: 'current' | 'corner' | 'eye',
     refPhoto?: { id: string; label: string; dataUrl: string } | null
   ): Promise<StudioRenderItem | null> => {
-    if (roomId !== 'current' && (angle === 'corner' || angle === 'eye')) {
+    if (roomId === 'house') {
+      onResetHouseCamera?.();
+      await waitFrames();
+    } else if (roomId !== 'current' && (angle === 'corner' || angle === 'eye')) {
       onFocusRoom(roomId, angle);
       await waitFrames();
     }
@@ -191,7 +251,9 @@ export const RenderStudioModal: React.FC<Props> = ({
     }
     const foundRoomName = rooms.find((r) => r.id === roomId)?.name || 'Oda';
     const roomLabel =
-      roomId === 'current'
+      roomId === 'house'
+        ? `Tüm Ev (${rooms.length} Oda)`
+        : roomId === 'current'
         ? refPhoto
           ? `${refPhoto.label} · 3B Sahne`
           : 'Mevcut 3B Açı'
@@ -199,35 +261,14 @@ export const RenderStudioModal: React.FC<Props> = ({
         ? `${refPhoto.label} · ${foundRoomName}`
         : foundRoomName;
 
-    const styleNote = [activePreset.note, customNote.trim()].filter(Boolean).join(' ');
-    const transferRefUrl = usePinterestTransfer && refPhoto?.dataUrl ? refPhoto.dataUrl : undefined;
-    const res = await generatePhotorealRender({
-      snapshotDataUrl: snap,
-      referencePhotoDataUrl: transferRefUrl,
-      styleNote,
-      roomSummary: buildRoomSummary(roomId === 'current' ? 'main' : roomId),
-      geminiKey: getSavedGeminiKey(),
-    });
-
-    const item: StudioRenderItem = {
-      id: `ren-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      label: roomLabel,
+    return renderCapturedSnapshot({
       roomId,
-      angle,
-      presetId: activePreset.id,
-      presetLabel: activePreset.short,
+      roomLabel,
+      angle: roomId === 'house' ? 'corner' : angle,
       snapshotDataUrl: snap,
-      renderImageDataUrl: res.renderImageDataUrl,
-      referencePhotoUrl: refPhoto?.dataUrl,
-      referencePhotoLabel: refPhoto?.label,
-      model: res.model || 'Gemini Image',
-      createdAt: new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }),
-    };
-    onAddRender(item);
-    setActiveRenderId(item.id);
-    setCompareMode('split');
-    setSplitPct(50);
-    return item;
+      refPhoto,
+      autoSelect: true,
+    });
   };
 
   const handleRunSingleRender = async (
@@ -235,12 +276,18 @@ export const RenderStudioModal: React.FC<Props> = ({
     overrideAngle?: 'current' | 'corner' | 'eye'
   ) => {
     if (busyMsg) return;
-    setErrorMsg(null);
     const activeRoomId = overrideRoomId || targetRoomId;
+    if (activeRoomId === 'all') {
+      await handleRunAllRoomsBatch(overrideAngle === 'corner' ? 'corner' : cameraAngle);
+      return;
+    }
+    setErrorMsg(null);
     const chosenAngle: 'current' | 'corner' | 'eye' =
-      overrideAngle || (activeRoomId === 'current' ? 'current' : cameraAngle);
+      overrideAngle || (activeRoomId === 'current' ? 'current' : activeRoomId === 'house' ? 'corner' : cameraAngle);
     const label =
-      activeRoomId === 'current'
+      activeRoomId === 'house'
+        ? `Tüm Ev (${rooms.length} Oda)`
+        : activeRoomId === 'current'
         ? launchOpts?.referencePhoto
           ? launchOpts.referencePhoto.label
           : 'Mevcut 3B Açı'
@@ -266,41 +313,142 @@ export const RenderStudioModal: React.FC<Props> = ({
     }
   };
 
-  const handleRunAllRoomsBatch = async () => {
+  const handleRunAllRoomsBatch = async (overrideAngle?: 'corner' | 'eye') => {
     if (busyMsg) return;
+    const chosenAngle = overrideAngle || cameraAngle;
+    const targets: Array<{ id: string; name: string; angle: 'corner' | 'eye' }> = rooms.map((r) => ({
+      id: r.id,
+      name: r.name,
+      angle: chosenAngle,
+    }));
+    if (includeWholeHouseInBatch && rooms.length > 1) {
+      targets.push({ id: 'house', name: `Tüm Ev (${rooms.length} Oda)`, angle: 'corner' });
+    }
+
     setErrorMsg(null);
-    setBatchProgress({ cur: 0, total: rooms.length });
-    let completed = 0;
+    setBatchProgress({ cur: 0, total: targets.length });
+    setBatchStatuses(targets.map((t) => ({ roomId: t.id, name: t.name, status: 'capturing' })));
+    setBusyMsg(`${targets.length} odanın 3B açıları yakalanıyor...`);
+
+    const captured: Array<{ id: string; name: string; angle: 'corner' | 'eye'; snap: string }> = [];
     try {
-      for (let i = 0; i < rooms.length; i++) {
-        const rm = rooms[i];
-        setBatchProgress({ cur: i + 1, total: rooms.length });
-        setBusyMsg(`${i + 1}/${rooms.length} · ${rm.name} renderlanıyor...`);
-        await renderSingleTarget(rm.id, cameraAngle, i === 0 ? launchOpts?.referencePhoto || null : null);
-        completed++;
+      // Phase 1: Fast sequential 3D camera snapshot capture (~150ms per room)
+      for (let i = 0; i < targets.length; i++) {
+        const tgt = targets[i];
+        if (tgt.id === 'house') {
+          onResetHouseCamera?.();
+        } else {
+          onFocusRoom(tgt.id, tgt.angle);
+        }
+        await waitFrames();
+        const snap = onCaptureViewport();
+        if (snap) {
+          captured.push({ ...tgt, snap });
+          setBatchStatuses((prev) =>
+            prev.map((row) => (row.roomId === tgt.id ? { ...row, status: 'rendering' } : row))
+          );
+        } else {
+          setBatchStatuses((prev) =>
+            prev.map((row) =>
+              row.roomId === tgt.id ? { ...row, status: 'error', error: '3B görüntü yakalanamadı' } : row
+            )
+          );
+        }
       }
-      onToast(`${completed} oda için fotogerçekçi renderlar tamamlandı!`);
+      if (rooms.length > 1) {
+        onResetHouseCamera?.();
+      }
+      if (captured.length === 0) {
+        throw new Error('3B sahne görüntüleri yakalanamadı.');
+      }
+
+      // Phase 2: Simultaneous PARALLEL V-Ray render across all rooms!
+      let completedCount = 0;
+      const producedItems: StudioRenderItem[] = [];
+      const failedCaps: typeof captured = [];
+      setBusyMsg(`${captured.length} oda aynı anda V-Ray renderlanıyor (0/${captured.length})...`);
+
+      const runOne = async (cap: (typeof captured)[number], idx: number) => {
+        const item = await renderCapturedSnapshot({
+          roomId: cap.id,
+          roomLabel: cap.name,
+          angle: cap.angle,
+          snapshotDataUrl: cap.snap,
+          refPhoto: idx === 0 && cap.id !== 'house' ? launchOpts?.referencePhoto || null : null,
+          autoSelect: false,
+        });
+        completedCount++;
+        producedItems.push(item);
+        setBatchProgress({ cur: completedCount, total: captured.length });
+        setBusyMsg(
+          completedCount < captured.length
+            ? `${captured.length} oda aynı anda V-Ray renderlanıyor (${completedCount}/${captured.length})...`
+            : `${completedCount}/${captured.length} oda tamamlandı!`
+        );
+        setBatchStatuses((prev) =>
+          prev.map((row) => (row.roomId === cap.id ? { ...row, status: 'done' } : row))
+        );
+        return item;
+      };
+
+      const settled = await Promise.allSettled(captured.map((cap, idx) => runOne(cap, idx)));
+      settled.forEach((res, idx) => {
+        if (res.status === 'rejected') {
+          failedCaps.push(captured[idx]);
+        }
+      });
+
+      // Gentle 1x sequential retry for any room that hit a transient 429/503 during parallel burst
+      if (failedCaps.length > 0) {
+        await new Promise((r) => setTimeout(r, 1200));
+        for (const cap of failedCaps) {
+          try {
+            setBusyMsg(`${cap.name} yeniden deneniyor (${completedCount}/${captured.length})...`);
+            await runOne(cap, 1);
+          } catch (retryErr) {
+            const msg = retryErr instanceof Error ? retryErr.message : 'Render alınamadı';
+            setBatchStatuses((prev) =>
+              prev.map((row) => (row.roomId === cap.id ? { ...row, status: 'error', error: msg } : row))
+            );
+          }
+        }
+      }
+
+      if (producedItems.length > 0) {
+        setActiveRenderId(producedItems[producedItems.length - 1].id);
+        setCompareMode(producedItems.length >= 2 ? 'grid' : 'split');
+        onToast(`${producedItems.length}/${captured.length} oda aynı anda fotogerçekçi renderlandı!`);
+      }
+      if (producedItems.length < captured.length) {
+        setErrorMsg(
+          `${producedItems.length}/${captured.length} oda tamamlandı. Tamamlanamayan odayı listeden tekil olarak tekrar deneyebilirsiniz.`
+        );
+      }
     } catch (err) {
       const raw = err instanceof Error ? err.message : 'Toplu render sırasında hata oluştu.';
       setErrorMsg(raw);
-      onToast(`${completed}/${rooms.length} oda tamamlandı; hata oluştu.`);
+      onToast('Toplu render sırasında hata oluştu.');
     } finally {
       setBusyMsg(null);
       setBatchProgress(null);
     }
   };
 
-  // Optional 1-click auto-start when launched directly from "Bu Odayı / Fotoğrafı Renderla"
+  // Optional 1-click auto-start when launched directly from "Bu Odayı Renderla" or "Tüm Odaları Renderla"
   useEffect(() => {
-    if (!open || !launchOpts?.autoStart) return;
-    const key = `${launchOpts.roomId || 'current'}-${launchOpts.referencePhoto?.id || 'none'}`;
+    if (!open || (!launchOpts?.autoStart && !launchOpts?.autoStartAllRooms)) return;
+    const key = `${launchOpts.autoStartAllRooms ? 'batch' : launchOpts.roomId || 'current'}-${launchOpts.referencePhoto?.id || 'none'}`;
     if (autoStartConsumedRef.current === key) return;
     autoStartConsumedRef.current = key;
     const timer = setTimeout(() => {
-      void handleRunSingleRender(
-        launchOpts.roomId || 'current',
-        launchOpts.angle || (launchOpts.roomId && launchOpts.roomId !== 'current' ? 'eye' : 'current')
-      );
+      if (launchOpts.autoStartAllRooms && rooms.length > 1) {
+        void handleRunAllRoomsBatch(launchOpts.angle === 'corner' ? 'corner' : 'eye');
+      } else {
+        void handleRunSingleRender(
+          launchOpts.roomId || 'current',
+          launchOpts.angle || (launchOpts.roomId && launchOpts.roomId !== 'current' ? 'eye' : 'current')
+        );
+      }
     }, 180);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -323,6 +471,16 @@ export const RenderStudioModal: React.FC<Props> = ({
     a.href = dataUrl;
     a.download = `mekanar-render-${slug || 'oda'}.png`;
     a.click();
+  };
+
+  const downloadAllImages = () => {
+    const uniqueLatest = history.slice(0, Math.max(rooms.length + 1, 6));
+    uniqueLatest.forEach((item, idx) => {
+      window.setTimeout(() => {
+        downloadImage(item.renderImageDataUrl, `${item.label}-${item.presetLabel}`);
+      }, idx * 240);
+    });
+    onToast(`${uniqueLatest.length} oda renderı indiriliyor...`);
   };
 
   if (!open) return null;
@@ -405,6 +563,43 @@ export const RenderStudioModal: React.FC<Props> = ({
                 01 · Hangi Oda / Açı Renderlansın?
               </p>
               <div className="grid grid-cols-1 gap-1.5">
+                {rooms.length > 1 && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={Boolean(busyMsg)}
+                      onClick={() => setTargetRoomId('all')}
+                      className={`px-3 py-2 border text-left flex items-center justify-between text-xs transition ${
+                        targetRoomId === 'all'
+                          ? 'border-stone-950 bg-stone-950 text-white font-bold'
+                          : 'border-stone-300 bg-white text-stone-900 hover:border-stone-950 font-semibold'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2">
+                        <Layers className="w-3.5 h-3.5 shrink-0" />
+                        <span>Tüm Odalar · Aynı Anda</span>
+                      </span>
+                      <span className="text-[10px] font-mono opacity-80">{rooms.length} Oda</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={Boolean(busyMsg)}
+                      onClick={() => setTargetRoomId('house')}
+                      className={`px-3 py-2 border text-left flex items-center justify-between text-xs transition ${
+                        targetRoomId === 'house'
+                          ? 'border-stone-950 bg-stone-950 text-white font-bold'
+                          : 'border-stone-200 bg-white text-stone-800 hover:border-stone-500'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2">
+                        <Home className="w-3.5 h-3.5 shrink-0" />
+                        <span>Tüm Ev · Tek Kare Geniş Açı</span>
+                      </span>
+                      <span className="text-[10px] font-mono opacity-75">Kesit</span>
+                    </button>
+                  </>
+                )}
+
                 <button
                   type="button"
                   disabled={Boolean(busyMsg)}
@@ -445,8 +640,8 @@ export const RenderStudioModal: React.FC<Props> = ({
                 ))}
               </div>
 
-              {targetRoomId !== 'current' && (
-                <div className="pt-1.5 space-y-1">
+              {targetRoomId !== 'current' && targetRoomId !== 'house' && (
+                <div className="pt-1.5 space-y-1.5">
                   <p className="text-[10px] font-mono uppercase tracking-wider text-stone-500">
                     Kamera Açısı
                   </p>
@@ -476,6 +671,18 @@ export const RenderStudioModal: React.FC<Props> = ({
                       3B Perspektif
                     </button>
                   </div>
+                  {rooms.length > 1 && targetRoomId === 'all' && (
+                    <label className="flex items-center gap-2 pt-1 text-[11px] text-stone-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={includeWholeHouseInBatch}
+                        disabled={Boolean(busyMsg)}
+                        onChange={(e) => setIncludeWholeHouseInBatch(e.target.checked)}
+                        className="accent-stone-950"
+                      />
+                      <span>Tüm Ev geniş açı kesit karesini de ekle</span>
+                    </label>
+                  )}
                 </div>
               )}
             </div>
@@ -525,17 +732,25 @@ export const RenderStudioModal: React.FC<Props> = ({
                 onClick={() => void handleRunSingleRender()}
                 className="w-full py-3 bg-stone-950 hover:bg-stone-800 disabled:opacity-50 text-white text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition"
               >
-                {busyMsg && !batchProgress ? (
+                {busyMsg ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
+                ) : targetRoomId === 'all' ? (
+                  <Layers className="w-4 h-4" />
                 ) : (
                   <Sparkles className="w-4 h-4" />
                 )}
                 <span>
-                  {busyMsg && !batchProgress ? 'Render Üretiliyor...' : 'Fotogerçekçi Render Al'}
+                  {busyMsg
+                    ? batchProgress
+                      ? `Paralel Render (${batchProgress.cur}/${batchProgress.total})`
+                      : 'Render Üretiliyor...'
+                    : targetRoomId === 'all'
+                    ? `Tüm Odaları Aynı Anda Renderla (${rooms.length})`
+                    : 'Fotogerçekçi Render Al'}
                 </span>
               </button>
 
-              {rooms.length > 1 && (
+              {rooms.length > 1 && targetRoomId !== 'all' && (
                 <button
                   type="button"
                   disabled={Boolean(busyMsg)}
@@ -549,8 +764,8 @@ export const RenderStudioModal: React.FC<Props> = ({
                   )}
                   <span>
                     {batchProgress
-                      ? `Toplu Render (${batchProgress.cur}/${batchProgress.total})`
-                      : `Tüm Odaları Renderla (${rooms.length} Oda)`}
+                      ? `Paralel Render (${batchProgress.cur}/${batchProgress.total})`
+                      : `Tüm Odaları Aynı Anda Renderla (${rooms.length} Oda)`}
                   </span>
                 </button>
               )}
@@ -582,12 +797,15 @@ export const RenderStudioModal: React.FC<Props> = ({
           <div className="lg:col-span-8 bg-[#121110] text-white flex flex-col min-h-[380px] lg:min-h-0">
             {/* Viewer Top Strip */}
             <div className="px-4 py-2.5 border-b border-white/10 bg-[#0d0d0c] flex flex-wrap items-center justify-between gap-2 shrink-0">
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1.5 flex-wrap">
                 {(
                   [
-                    { id: 'split', label: 'Önce / Sonra', icon: Columns },
-                    { id: 'render', label: 'Tam Render', icon: ImageIcon },
-                    { id: '3d', label: 'Ham 3B', icon: Layers },
+                    { id: 'split' as const, label: 'Önce / Sonra', icon: Columns },
+                    { id: 'render' as const, label: 'Tam Render', icon: ImageIcon },
+                    { id: '3d' as const, label: 'Ham 3B', icon: Layers },
+                    ...(history.length > 1
+                      ? [{ id: 'grid' as const, label: `Tüm Odalar (${history.length})`, icon: LayoutGrid }]
+                      : []),
                     ...(activeItem?.referencePhotoUrl
                       ? [{ id: 'ref' as const, label: 'Pinterest', icon: Eye }]
                       : []),
@@ -599,7 +817,7 @@ export const RenderStudioModal: React.FC<Props> = ({
                       key={m.id}
                       type="button"
                       onClick={() => setCompareMode(m.id)}
-                      className={`px-2.5 py-1 text-[11px] font-semibold border inline-flex items-center gap-1.5 transition ${
+                      className={`px-2.5 py-1 text-[11px] font-semibold border inline-flex items-center gap-1.5 whitespace-nowrap transition ${
                         compareMode === m.id
                           ? 'border-white bg-white text-stone-950'
                           : 'border-white/20 text-stone-300 hover:border-white/50 hover:text-white'
@@ -614,7 +832,7 @@ export const RenderStudioModal: React.FC<Props> = ({
 
               {activeItem && (
                 <div className="flex items-center gap-2">
-                  <span className="hidden sm:inline text-[10px] font-mono text-stone-400">
+                  <span className="hidden xl:inline text-[10px] font-mono text-stone-400">
                     {activeItem.label} · {activeItem.presetLabel} · {activeItem.createdAt}
                   </span>
                   {onOpen3dsMaxExport && (
@@ -629,6 +847,17 @@ export const RenderStudioModal: React.FC<Props> = ({
                     >
                       <Box className="w-3.5 h-3.5" />
                       <span>3ds Max</span>
+                    </button>
+                  )}
+                  {history.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={downloadAllImages}
+                      className="px-2.5 py-1 border border-white/35 hover:border-white text-white text-[11px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition"
+                      title="Galerideki tüm oda renderlarını indir"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Tümünü İndir</span>
                     </button>
                   )}
                   <button
@@ -646,16 +875,102 @@ export const RenderStudioModal: React.FC<Props> = ({
             {/* Main Preview Stage */}
             <div className="flex-1 min-h-[280px] relative flex items-center justify-center p-3 sm:p-5 overflow-hidden">
               {busyMsg && (
-                <div className="absolute inset-0 z-30 bg-black/75 backdrop-blur-sm flex flex-col items-center justify-center gap-3 text-center px-6">
+                <div className="absolute inset-0 z-30 bg-black/80 backdrop-blur-sm flex flex-col items-center justify-center gap-3 text-center px-6">
                   <Loader2 className="w-8 h-8 animate-spin text-[#e0c09a]" />
                   <p className="font-display text-sm sm:text-base font-bold text-white">{busyMsg}</p>
-                  <p className="text-[11px] text-stone-400 max-w-md">
-                    3B geometriniz, duvar panelleriniz, ışık açınız ve mobilya yerleşiminiz birebir korunarak V-Ray kaliteye yükseltiliyor (~5–10 sn).
-                  </p>
+                  {batchStatuses.length > 1 && batchProgress ? (
+                    <div className="w-full max-w-md border border-white/15 bg-white/5 divide-y divide-white/10 text-left">
+                      {batchStatuses.map((row, idx) => (
+                        <div key={row.roomId} className="px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                          <span className="text-stone-100 font-medium truncate">
+                            <span className="font-mono text-[10px] text-stone-400 mr-2">
+                              {String(idx + 1).padStart(2, '0')}
+                            </span>
+                            {row.name}
+                          </span>
+                          <span className="inline-flex items-center gap-1.5 text-[11px] font-mono shrink-0">
+                            {row.status === 'done' ? (
+                              <>
+                                <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                <span className="text-emerald-300">Hazır</span>
+                              </>
+                            ) : row.status === 'error' ? (
+                              <span className="text-red-400">Hata</span>
+                            ) : (
+                              <>
+                                <Loader2 className="w-3 h-3 animate-spin text-[#e0c09a]" />
+                                <span className="text-stone-300">
+                                  {row.status === 'capturing' ? 'Açı alınıyor' : 'Renderlanıyor'}
+                                </span>
+                              </>
+                            )}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-stone-400 max-w-md">
+                      3B geometriniz, duvar panelleriniz, ışık açınız ve mobilya yerleşiminiz birebir korunarak V-Ray kaliteye yükseltiliyor (~5–10 sn).
+                    </p>
+                  )}
                 </div>
               )}
 
-              {activeItem ? (
+              {compareMode === 'grid' && history.length > 0 ? (
+                <div className="w-full h-full overflow-y-auto pr-1">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+                    {history.map((item) => (
+                      <div
+                        key={item.id}
+                        className="border border-white/15 bg-[#181715] flex flex-col overflow-hidden group"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveRenderId(item.id);
+                            setCompareMode('split');
+                          }}
+                          className="relative aspect-video w-full bg-black overflow-hidden text-left"
+                        >
+                          <img
+                            src={item.renderImageDataUrl}
+                            alt={item.label}
+                            className="w-full h-full object-cover group-hover:scale-[1.02] transition duration-300"
+                          />
+                          <span className="absolute top-2 left-2 px-2 py-0.5 bg-black/75 border border-white/20 text-[10px] font-mono text-white">
+                            {item.label}
+                          </span>
+                        </button>
+                        <div className="px-2.5 py-2 flex items-center justify-between gap-2 border-t border-white/10">
+                          <span className="text-[10px] font-mono text-stone-400 truncate">
+                            {item.presetLabel} · {item.createdAt}
+                          </span>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveRenderId(item.id);
+                                setCompareMode('split');
+                              }}
+                              className="px-2 py-1 border border-white/25 hover:border-white text-[10px] text-white font-semibold transition"
+                            >
+                              Önce/Sonra
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => downloadImage(item.renderImageDataUrl, `${item.label}-${item.presetLabel}`)}
+                              className="px-2 py-1 bg-white hover:bg-[#efe9df] text-stone-950 text-[10px] font-bold transition"
+                              title="HD İndir"
+                            >
+                              <Download className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : activeItem ? (
                 compareMode === 'split' ? (
                   <div
                     ref={sliderRef}
@@ -769,7 +1084,10 @@ export const RenderStudioModal: React.FC<Props> = ({
                       >
                         <button
                           type="button"
-                          onClick={() => setActiveRenderId(item.id)}
+                          onClick={() => {
+                            setActiveRenderId(item.id);
+                            if (compareMode === 'grid') setCompareMode('split');
+                          }}
                           className="block w-full text-left bg-black"
                         >
                           <img

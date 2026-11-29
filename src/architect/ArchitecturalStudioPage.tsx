@@ -38,6 +38,7 @@ import {
   Sofa,
   Sparkles,
   Sun,
+  Trash2,
   Upload,
   User,
   Users,
@@ -90,6 +91,10 @@ import {
   ROOM_KIND_DEFAULTS,
   attachAdjacentRoom,
   buildApartmentPreset,
+  clearAllFurnitureInProject,
+  clearRoomFurniture,
+  createBlankEmptyProject,
+  removeRoomFromProject,
   type ApartmentPresetId,
 } from './multiRoomTemplates';
 import { bearingToCompassLabel, bearingToShortCode, computeSolarLighting } from './solarMath';
@@ -101,6 +106,7 @@ import {
   WINDOW_KIND_LABELS,
   createDefaultArchitectProject,
   getHouseBounds,
+  getMainRoomName,
   getWallLengthM,
   type ArchBeam,
   type ArchColumn,
@@ -275,10 +281,14 @@ export const ArchitecturalStudioPage: React.FC = () => {
   const [export3dsMaxOpen, setExport3dsMaxOpen] = useState(false);
   const [activeRoomId, setActiveRoomId] = useState<string>('main');
   const [roomBarAddOpen, setRoomBarAddOpen] = useState(false);
+  const [roomBarResetOpen, setRoomBarResetOpen] = useState(false);
   const [roomBarKind, setRoomBarKind] = useState<RoomKind>('bedroom');
   const [roomBarSide, setRoomBarSide] = useState<WallId>('east');
   const [roomBarEmpty, setRoomBarEmpty] = useState(true);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [toastCanUndo, setToastCanUndo] = useState(false);
+  const undoSnapshotRef = useRef<{ project: ArchRoomProject; activeRoomId: string } | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
 
   // Universal Smart Search Bar (Colors, codes, nearest shades, 3D items, windows, doors, rooms!)
   const [quickQuery, setQuickQuery] = useState('');
@@ -290,11 +300,15 @@ export const ArchitecturalStudioPage: React.FC = () => {
 
   const viewportRef = useRef<ArchViewportHandle | null>(null);
 
-  const showToast = useCallback((msg: string) => {
+  const showToast = useCallback((msg: string, opts?: { undoable?: boolean; durationMs?: number }) => {
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     setToastMsg(msg);
-    setTimeout(() => {
+    setToastCanUndo(Boolean(opts?.undoable));
+    const ms = opts?.durationMs ?? (opts?.undoable ? 8500 : 2800);
+    toastTimerRef.current = window.setTimeout(() => {
       setToastMsg((cur) => (cur === msg ? null : cur));
-    }, 2800);
+      setToastCanUndo(false);
+    }, ms);
   }, []);
 
   useEffect(() => {
@@ -330,6 +344,8 @@ export const ArchitecturalStudioPage: React.FC = () => {
       } else if (e.key === 'Escape') {
         setSearchPaletteOpen(false);
         setExportMenuOpen(false);
+        setRoomBarAddOpen(false);
+        setRoomBarResetOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -667,6 +683,101 @@ export const ArchitecturalStudioPage: React.FC = () => {
   const solar = useMemo(() => computeSolarLighting(project.sun), [project.sun]);
   const houseBounds = useMemo(() => getHouseBounds(project), [project]);
   const totalRoomCount = 1 + (project.adjacentRooms?.length || 0);
+  const mainRoomName = getMainRoomName(project);
+  const activeRoomName = useMemo(() => {
+    if (activeRoomId === 'main') return mainRoomName;
+    return (project.adjacentRooms || []).find((r) => r.id === activeRoomId)?.name || mainRoomName;
+  }, [activeRoomId, mainRoomName, project.adjacentRooms]);
+
+  const handleUndoLastDestructive = useCallback(() => {
+    const snap = undoSnapshotRef.current;
+    if (!snap) return;
+    undoSnapshotRef.current = null;
+    setProject(snap.project);
+    setActiveRoomId(snap.activeRoomId);
+    setSelection(null);
+    setToastCanUndo(false);
+    setTimeout(() => viewportRef.current?.resetCamera(cameraMode === 'plan' ? 'plan' : 'free'), 80);
+    showToast('İşlem geri alındı — odalarınız ve eşyalarınız geri yüklendi.');
+  }, [cameraMode, showToast]);
+
+  const handleDeleteRoom = useCallback(
+    (roomId: string) => {
+      undoSnapshotRef.current = {
+        project: JSON.parse(JSON.stringify(project)) as ArchRoomProject,
+        activeRoomId,
+      };
+      const result = removeRoomFromProject(project, roomId);
+      setProject(result.project);
+      setActiveRoomId(result.nextActiveRoomId);
+      setSelection(null);
+      setRoomBarAddOpen(false);
+      setRoomBarResetOpen(false);
+      setTimeout(() => {
+        if ((result.project.adjacentRooms?.length || 0) > 0) {
+          viewportRef.current?.focusRoom(result.nextActiveRoomId, 'eye');
+        } else {
+          viewportRef.current?.resetCamera(cameraMode === 'plan' ? 'plan' : 'free');
+        }
+      }, 90);
+      if (result.wasResetBlank) {
+        showToast(`${result.removedNames[0] || 'Oda'} sıfırlandı — temiz boş oda hazır.`, { undoable: true });
+      } else if (roomId === 'main') {
+        showToast(
+          `${result.removedNames[0]} silindi — ${getMainRoomName(result.project)} ana oda oldu.`,
+          { undoable: true }
+        );
+      } else {
+        showToast(`${result.removedNames.join(', ')} silindi.`, { undoable: true });
+      }
+    },
+    [project, activeRoomId, cameraMode, showToast]
+  );
+
+  const handleClearRoomFurniture = useCallback(
+    (roomId: string) => {
+      undoSnapshotRef.current = {
+        project: JSON.parse(JSON.stringify(project)) as ArchRoomProject,
+        activeRoomId,
+      };
+      const label =
+        roomId === 'main'
+          ? mainRoomName
+          : (project.adjacentRooms || []).find((r) => r.id === roomId)?.name || 'Oda';
+      setProject(clearRoomFurniture(project, roomId));
+      setSelection(null);
+      showToast(`${label} içindeki tüm eşyalar temizlendi.`, { undoable: true });
+    },
+    [project, activeRoomId, mainRoomName, showToast]
+  );
+
+  const handleClearAllFurniture = useCallback(() => {
+    undoSnapshotRef.current = {
+      project: JSON.parse(JSON.stringify(project)) as ArchRoomProject,
+      activeRoomId,
+    };
+    setProject(clearAllFurnitureInProject(project));
+    setSelection(null);
+    setRoomBarResetOpen(false);
+    showToast(`Tüm odalardaki eşyalar temizlendi (${totalRoomCount} oda boşaltıldı).`, { undoable: true });
+  }, [project, activeRoomId, totalRoomCount, showToast]);
+
+  const handleResetAllRooms = useCallback(() => {
+    undoSnapshotRef.current = {
+      project: JSON.parse(JSON.stringify(project)) as ArchRoomProject,
+      activeRoomId,
+    };
+    const blank = createBlankEmptyProject();
+    setProject(blank);
+    setActiveRoomId('main');
+    setNewRoomParentId('main');
+    setSelection(null);
+    setVrayReadyHint(null);
+    setRoomBarAddOpen(false);
+    setRoomBarResetOpen(false);
+    setTimeout(() => viewportRef.current?.resetCamera(cameraMode === 'plan' ? 'plan' : 'free'), 90);
+    showToast('Tüm odalar silindi — sıfırdan boş oda açıldı.', { undoable: true });
+  }, [project, activeRoomId, cameraMode, showToast]);
 
   const applyApartmentPreset = useCallback(
     (preset: ApartmentPresetId) => {
@@ -1682,41 +1793,50 @@ export const ArchitecturalStudioPage: React.FC = () => {
                 {/* Active Rooms List */}
                 <div className="space-y-1">
                   <span className="text-[10px] font-mono uppercase text-stone-500">
-                    Evdeki Odalar (Düzenlemek İçin Seç)
+                    Evdeki Odalar (Seç · Renderla · Sil)
                   </span>
-                  <div className="space-y-1 max-h-40 overflow-y-auto pr-0.5">
+                  <div className="space-y-1 max-h-44 overflow-y-auto pr-0.5">
                     <div className="flex items-stretch gap-1">
                       <button
                         type="button"
-                        onClick={() => setSelection({ type: 'floor' })}
+                        onClick={() => selectActiveRoom('main', 'eye')}
                         className={`flex-1 min-w-0 px-2.5 py-1.5 border flex items-center justify-between text-[11px] transition ${
-                          selection?.type === 'floor'
+                          selection?.type === 'floor' || activeRoomId === 'main'
                             ? 'border-stone-950 bg-stone-950 text-white'
                             : 'border-stone-200 hover:border-stone-950 bg-[#faf9f6] text-stone-900'
                         }`}
                       >
-                        <span className="font-semibold truncate">Ana Salon</span>
+                        <span className="font-semibold truncate">{mainRoomName}</span>
                         <span className="font-mono text-[10px] opacity-75 shrink-0 ml-2">
-                          {project.widthM.toFixed(1)}×{project.depthM.toFixed(1)} m · {(project.widthM * project.depthM).toFixed(0)} m²
+                          {project.widthM.toFixed(1)}×{project.depthM.toFixed(1)} m
                         </span>
                       </button>
                       <button
                         type="button"
                         onClick={() => openRenderStudio({ roomId: 'main', angle: 'eye', autoStart: true })}
                         className="px-2 border border-stone-200 hover:border-stone-950 hover:bg-stone-950 hover:text-white bg-white text-stone-700 shrink-0 transition"
-                        title="Ana Salon için V-Ray Render Al"
-                        aria-label="Ana Salon için Render Al"
+                        title={`${mainRoomName} için V-Ray Render Al`}
+                        aria-label={`${mainRoomName} için Render Al`}
                       >
                         <Camera className="w-3.5 h-3.5" />
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteRoom('main')}
+                        className="px-2 border border-stone-200 hover:border-red-700 hover:bg-red-700 hover:text-white bg-white text-stone-500 shrink-0 transition"
+                        title={totalRoomCount > 1 ? `${mainRoomName} odasını sil` : `${mainRoomName} odasını boşalt / sıfırla`}
+                        aria-label={`${mainRoomName} odasını sil`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                     {adjList.map((r) => {
-                      const active = selection?.type === 'adjacentRoom' && selection.id === r.id;
+                      const active = (selection?.type === 'adjacentRoom' && selection.id === r.id) || activeRoomId === r.id;
                       return (
                         <div key={r.id} className="flex items-stretch gap-1">
                           <button
                             type="button"
-                            onClick={() => setSelection({ type: 'adjacentRoom', id: r.id })}
+                            onClick={() => selectActiveRoom(r.id, 'eye')}
                             className={`flex-1 min-w-0 px-2.5 py-1.5 border flex items-center justify-between text-[11px] transition ${
                               active
                                 ? 'border-stone-950 bg-stone-950 text-white'
@@ -1725,7 +1845,7 @@ export const ArchitecturalStudioPage: React.FC = () => {
                           >
                             <span className="truncate font-medium">{r.name}</span>
                             <span className="font-mono text-[10px] opacity-75 shrink-0 ml-2">
-                              {r.widthM.toFixed(1)}×{r.depthM.toFixed(1)} m · {(r.widthM * r.depthM).toFixed(0)} m²
+                              {r.widthM.toFixed(1)}×{r.depthM.toFixed(1)} m
                             </span>
                           </button>
                           <button
@@ -1737,9 +1857,38 @@ export const ArchitecturalStudioPage: React.FC = () => {
                           >
                             <Camera className="w-3.5 h-3.5" />
                           </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteRoom(r.id)}
+                            className="px-2 border border-stone-200 hover:border-red-700 hover:bg-red-700 hover:text-white bg-white text-stone-500 shrink-0 transition"
+                            title={`${r.name} odasını sil`}
+                            aria-label={`${r.name} odasını sil`}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         </div>
                       );
                     })}
+                  </div>
+                  <div className="grid grid-cols-1 gap-1 pt-1">
+                    {totalRoomCount > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => openRenderStudio({ roomId: 'all', angle: 'eye', autoStartAllRooms: true })}
+                        className="w-full py-1.5 px-2.5 bg-stone-950 hover:bg-stone-800 text-white text-[11px] font-bold flex items-center justify-center gap-1.5 transition"
+                      >
+                        <Layers className="w-3.5 h-3.5" />
+                        <span>Tüm Odaları Aynı Anda Renderla ({totalRoomCount})</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleResetAllRooms}
+                      className="w-full py-1.5 px-2.5 border border-red-200 hover:border-red-700 hover:bg-red-50 text-red-700 bg-white text-[11px] font-semibold flex items-center justify-center gap-1.5 transition"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Tüm Odaları Sil &amp; Baştan Başla</span>
+                    </button>
                   </div>
                 </div>
 
@@ -1770,7 +1919,7 @@ export const ArchitecturalStudioPage: React.FC = () => {
                           onChange={(e) => setNewRoomParentId(e.target.value)}
                           className="w-full px-1.5 py-1 border border-stone-300 bg-white text-[11px]"
                         >
-                          <option value="main">Ana Salon</option>
+                          <option value="main">{mainRoomName}</option>
                           {adjList.map((r) => (
                             <option key={r.id} value={r.id}>
                               {r.name}
@@ -1813,7 +1962,7 @@ export const ArchitecturalStudioPage: React.FC = () => {
                         parentRoomId={newRoomParentId}
                         centerLabel={
                           newRoomParentId === 'main'
-                            ? 'Ana Salon'
+                            ? mainRoomName
                             : (project.adjacentRooms || []).find((r) => r.id === newRoomParentId)?.name || 'Oda'
                         }
                         compact
@@ -2088,7 +2237,7 @@ export const ArchitecturalStudioPage: React.FC = () => {
                       setActiveWall(wId);
                     }}
                     project={project}
-                    centerLabel="Ana Salon"
+                    centerLabel={mainRoomName}
                   />
                 </div>
 
@@ -3959,7 +4108,7 @@ export const ArchitecturalStudioPage: React.FC = () => {
           <aside
             className={`${
               mobileSidebarOpen
-                ? 'fixed inset-y-14 left-0 z-30 flex'
+                ? 'fixed lg:static inset-y-14 lg:inset-auto left-0 z-30 flex'
                 : desktopLeftOpen
                 ? 'hidden lg:flex'
                 : 'hidden'
@@ -3994,45 +4143,89 @@ export const ArchitecturalStudioPage: React.FC = () => {
 
         {/* Center Full-Bleed Multi-Touch & Tablet/4K TV-Safe 3D Viewport */}
         <main className="flex-1 min-w-0 flex flex-col relative overflow-hidden">
-          {/* Always-Visible Multi-Room Switcher & 1-Click "+ Yeni Oda Ekle" Strip (stays accessible from Foto 3B & every tab!) */}
+          {/* Always-Visible Multi-Room Switcher, Room Delete, Reset-All & Multi-Room V-Ray Render Strip */}
           {!tvPresentationMode && (
             <div className="relative z-20 h-10 bg-white/95 border-b border-stone-200 px-2.5 flex items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-1 overflow-x-auto no-scrollbar min-w-0 py-1">
-                <button
-                  type="button"
-                  onClick={() => selectActiveRoom('main', 'eye')}
-                  className={`px-2.5 py-1 border text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition ${
+                {/* Primary Room (01) Tab + Individual Delete */}
+                <div
+                  className={`inline-flex items-stretch border shrink-0 transition ${
                     activeRoomId === 'main'
                       ? 'border-stone-950 bg-stone-950 text-white'
                       : 'border-stone-200 bg-[#faf9f6] hover:border-stone-950 text-stone-800'
                   }`}
                 >
-                  <span className="font-mono text-[9px] opacity-70">01</span>
-                  <span>Ana Salon</span>
-                  <span className="font-mono text-[9px] opacity-70">
-                    {project.widthM.toFixed(1)}×{project.depthM.toFixed(1)}m
-                  </span>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => selectActiveRoom('main', 'eye')}
+                    className="px-2 py-1 text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap"
+                    title={`${mainRoomName} (${project.widthM.toFixed(1)}×${project.depthM.toFixed(1)} m) — odaklanmak için tıklayın`}
+                  >
+                    <span className="font-mono text-[9px] opacity-70">01</span>
+                    <span>{mainRoomName}</span>
+                    <span className="font-mono text-[9px] opacity-70 hidden xl:inline">
+                      {project.widthM.toFixed(1)}×{project.depthM.toFixed(1)}m
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleDeleteRoom('main');
+                    }}
+                    className={`px-1.5 flex items-center justify-center border-l transition ${
+                      activeRoomId === 'main'
+                        ? 'border-white/20 text-white/70 hover:bg-red-700 hover:text-white'
+                        : 'border-stone-200 text-stone-400 hover:bg-red-700 hover:text-white'
+                    }`}
+                    title={totalRoomCount > 1 ? `${mainRoomName} odasını sil` : `${mainRoomName} odasını sıfırla`}
+                    aria-label={`${mainRoomName} odasını sil`}
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
 
+                {/* Adjacent Rooms (02, 03, ...) Tabs + Individual Delete */}
                 {(project.adjacentRooms || []).map((rm, idx) => {
                   const isAct = activeRoomId === rm.id;
                   return (
-                    <button
+                    <div
                       key={rm.id}
-                      type="button"
-                      onClick={() => selectActiveRoom(rm.id, 'eye')}
-                      className={`px-2.5 py-1 border text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition ${
+                      className={`inline-flex items-stretch border shrink-0 transition ${
                         isAct
                           ? 'border-stone-950 bg-stone-950 text-white'
                           : 'border-stone-200 bg-[#faf9f6] hover:border-stone-950 text-stone-800'
                       }`}
                     >
-                      <span className="font-mono text-[9px] opacity-70">{String(idx + 2).padStart(2, '0')}</span>
-                      <span>{rm.name}</span>
-                      <span className="font-mono text-[9px] opacity-70">
-                        {rm.widthM.toFixed(1)}×{rm.depthM.toFixed(1)}m
-                      </span>
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => selectActiveRoom(rm.id, 'eye')}
+                        className="px-2 py-1 text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap"
+                        title={`${rm.name} (${rm.widthM.toFixed(1)}×${rm.depthM.toFixed(1)} m) — odaklanmak için tıklayın`}
+                      >
+                        <span className="font-mono text-[9px] opacity-70">{String(idx + 2).padStart(2, '0')}</span>
+                        <span>{rm.name}</span>
+                        <span className="font-mono text-[9px] opacity-70 hidden xl:inline">
+                          {rm.widthM.toFixed(1)}×{rm.depthM.toFixed(1)}m
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDeleteRoom(rm.id);
+                        }}
+                        className={`px-1.5 flex items-center justify-center border-l transition ${
+                          isAct
+                            ? 'border-white/20 text-white/70 hover:bg-red-700 hover:text-white'
+                            : 'border-stone-200 text-stone-400 hover:bg-red-700 hover:text-white'
+                        }`}
+                        title={`${rm.name} odasını sil`}
+                        aria-label={`${rm.name} odasını sil`}
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
                   );
                 })}
 
@@ -4041,9 +4234,10 @@ export const ArchitecturalStudioPage: React.FC = () => {
                   onClick={() => {
                     setRoomBarSide(findFirstFreeWall('main'));
                     setRoomBarEmpty(activeTab === 'pinterest');
+                    setRoomBarResetOpen(false);
                     setRoomBarAddOpen((v) => !v);
                   }}
-                  className={`px-2.5 py-1 border text-[11px] font-bold flex items-center gap-1 whitespace-nowrap shrink-0 transition ${
+                  className={`px-2 py-1 border text-[11px] font-bold flex items-center gap-1 whitespace-nowrap shrink-0 transition ${
                     roomBarAddOpen
                       ? 'border-stone-950 bg-stone-950 text-white'
                       : 'border-dashed border-stone-500 bg-white hover:border-stone-950 hover:bg-stone-100 text-stone-900'
@@ -4051,7 +4245,24 @@ export const ArchitecturalStudioPage: React.FC = () => {
                   title="Aynı projeye yeni oda ekle (Yatak Odası, Mutfak, Salon, Çalışma, Banyo...)"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  <span>Yeni Oda Ekle</span>
+                  <span>Yeni Oda</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRoomBarAddOpen(false);
+                    setRoomBarResetOpen((v) => !v);
+                  }}
+                  className={`px-2 py-1 border text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 transition ${
+                    roomBarResetOpen
+                      ? 'border-red-700 bg-red-700 text-white'
+                      : 'border-red-200 bg-white hover:border-red-700 hover:bg-red-50 text-red-700'
+                  }`}
+                  title="Tüm odaları sil ve sıfırdan başla veya sadece eşyaları temizle"
+                >
+                  <Trash2 className="w-3 h-3" />
+                  <span>Tümünü Sil</span>
                 </button>
               </div>
 
@@ -4066,19 +4277,80 @@ export const ArchitecturalStudioPage: React.FC = () => {
                     className="px-2 py-1 border border-stone-300 hover:border-stone-950 bg-white text-stone-800 text-[10px] font-semibold whitespace-nowrap shrink-0 transition"
                     title="Tüm evi tek seferde kuşbakışı gör"
                   >
-                    Tüm Ev ({totalRoomCount} Oda)
+                    Tüm Ev ({totalRoomCount})
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={() => openRenderStudio({ roomId: activeRoomId, angle: 'eye', autoStart: true })}
                   className="px-2 py-1 border border-stone-300 hover:border-stone-950 hover:bg-stone-950 hover:text-white bg-white text-stone-800 text-[10px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 transition"
-                  title="Seçili odayı göz hizasından V-Ray renderla"
+                  title="Sadece seçili odayı göz hizasından V-Ray renderla"
                 >
                   <Camera className="w-3 h-3" />
                   <span className="hidden sm:inline">Bu Odayı Renderla</span>
                 </button>
+                {totalRoomCount > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => openRenderStudio({ roomId: 'all', angle: 'eye', autoStartAllRooms: true })}
+                    className="px-2.5 py-1 border border-stone-950 bg-stone-950 hover:bg-stone-800 text-white text-[10px] font-bold flex items-center gap-1 whitespace-nowrap shrink-0 transition"
+                    title={`Projede bulunan tüm ${totalRoomCount} odayı aynı anda V-Ray renderla`}
+                  >
+                    <Layers className="w-3 h-3" />
+                    <span>Tüm Odaları Renderla ({totalRoomCount})</span>
+                  </button>
+                )}
               </div>
+
+              {/* Clean Confirmation Popover for "Tümünü Sil / Baştan Başla" */}
+              {roomBarResetOpen && (
+                <div className="absolute left-2.5 top-full mt-1.5 w-[310px] max-w-[calc(100vw-24px)] bg-white border border-stone-300 shadow-2xl p-3 space-y-2.5 z-40 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-stone-950">Odaları Sil / Baştan Başla</span>
+                    <button
+                      type="button"
+                      onClick={() => setRoomBarResetOpen(false)}
+                      className="p-0.5 text-stone-400 hover:text-stone-950"
+                      aria-label="Kapat"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-stone-600 leading-relaxed">
+                    Şu an projede <strong className="text-stone-950">{totalRoomCount} oda</strong> ve{' '}
+                    <strong className="text-stone-950">{project.objects.length} eşya</strong> var. Yanlışlıkla silerseniz{' '}
+                    <strong className="text-stone-950">Geri Al</strong> ile hemen dönebilirsiniz.
+                  </p>
+                  <div className="space-y-1.5">
+                    <button
+                      type="button"
+                      onClick={handleResetAllRooms}
+                      className="w-full py-2 px-2.5 bg-red-700 hover:bg-red-800 text-white text-[11px] font-bold flex items-center justify-center gap-1.5 transition"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Tüm Odaları Sil &amp; Baştan Başla</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleClearAllFurniture}
+                      className="w-full py-2 px-2.5 border border-stone-300 hover:border-stone-950 bg-white text-stone-900 text-[11px] font-semibold flex items-center justify-center gap-1.5 transition"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Sadece Tüm Eşyaları Temizle (Odalar Kalsın)</span>
+                    </button>
+                    {totalRoomCount > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteRoom(activeRoomId)}
+                        className="w-full py-1.5 px-2.5 border border-red-200 hover:border-red-700 hover:bg-red-50 text-red-700 bg-white text-[11px] font-semibold flex items-center justify-center gap-1.5 transition"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                        <span>Sadece &ldquo;{activeRoomName}&rdquo; Odasını Sil</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
 
               {/* Instant "+ Yeni Oda Ekle" Dropdown Popover */}
               {roomBarAddOpen && (
@@ -4130,7 +4402,7 @@ export const ArchitecturalStudioPage: React.FC = () => {
                       value={roomBarSide}
                       onChange={setRoomBarSide}
                       project={project}
-                      centerLabel="Ana Salon"
+                      centerLabel={mainRoomName}
                       compact
                     />
                   </div>
@@ -4277,8 +4549,17 @@ export const ArchitecturalStudioPage: React.FC = () => {
           )}
 
           {toastMsg && (
-            <div className="absolute top-3 left-1/2 -translate-x-1/2 bg-stone-950 text-white px-4 py-2 text-xs font-medium shadow-lg pointer-events-none max-w-[90vw] truncate z-40">
-              {toastMsg}
+            <div className="absolute top-3 left-1/2 -translate-x-1/2 bg-stone-950 text-white px-3.5 py-2 text-xs font-medium shadow-lg max-w-[92vw] flex items-center gap-3 z-40">
+              <span className="truncate">{toastMsg}</span>
+              {toastCanUndo && undoSnapshotRef.current && (
+                <button
+                  type="button"
+                  onClick={handleUndoLastDestructive}
+                  className="px-2.5 py-0.5 bg-white hover:bg-stone-200 text-stone-950 text-[11px] font-bold whitespace-nowrap shrink-0 transition"
+                >
+                  Geri Al
+                </button>
+              )}
             </div>
           )}
 
@@ -4513,6 +4794,8 @@ export const ArchitecturalStudioPage: React.FC = () => {
               onAttachRoom={(parentRoomId, side, roomKind) =>
                 handleAttachAdjacentRoom({ parentRoomId, side, roomKind, autoFurnish: true })
               }
+              onDeleteRoom={handleDeleteRoom}
+              onClearRoomFurniture={handleClearRoomFurniture}
               onSaveToCatalog={handleSaveObjectToCatalog}
               onToast={showToast}
             />
@@ -4648,6 +4931,10 @@ export const ArchitecturalStudioPage: React.FC = () => {
         onFocusRoom={(roomId, angle) => {
           setCameraMode('free');
           viewportRef.current?.focusRoom(roomId, angle);
+        }}
+        onResetHouseCamera={() => {
+          setCameraMode('free');
+          viewportRef.current?.resetCamera('free');
         }}
         onCaptureViewport={() => viewportRef.current?.captureSnapshot(true) || null}
         onOpen3dsMaxExport={() => setExport3dsMaxOpen(true)}

@@ -79,6 +79,10 @@ export interface HouseBounds {
   roomCount: number;
 }
 
+export function getMainRoomName(project: Pick<ArchRoomProject, 'mainRoomName'>): string {
+  return (project.mainRoomName || '').trim() || 'Ana Salon';
+}
+
 export function getHouseBounds(project: {
   widthM: number;
   depthM: number;
@@ -452,6 +456,8 @@ export type ArchSelection =
 export interface ArchRoomProject {
   version: 2;
   projectName: string;
+  /** Optional custom display name for the primary room ('main'); defaults to 'Ana Salon' */
+  mainRoomName?: string;
   widthM: number;
   depthM: number;
   ceilingM: number;

@@ -53,6 +53,7 @@ import {
   WALL_SHORT_LABELS,
   WALL_PATTERN_LABELS,
   WINDOW_KIND_LABELS,
+  getMainRoomName,
   getWallLengthM,
   type ArchAdjacentRoom,
   type ArchBeam,
@@ -94,6 +95,8 @@ interface Props {
   onMoveOpeningToWall: (kind: 'window' | 'door' | 'wallZone', id: string, wall: WallId) => void;
   onDuplicateObject: (objId: string) => void;
   onAttachRoom?: (parentRoomId: string, side: WallId, roomKind: RoomKind) => void;
+  onDeleteRoom?: (roomId: string) => void;
+  onClearRoomFurniture?: (roomId: string) => void;
   onSaveToCatalog?: (obj: ArchPlacedObject, thumbDataUrl?: string) => Promise<boolean>;
   onToast: (msg: string) => void;
 }
@@ -141,6 +144,8 @@ export const SelectionInspector: React.FC<Props> = ({
   onMoveOpeningToWall,
   onDuplicateObject,
   onAttachRoom,
+  onDeleteRoom,
+  onClearRoomFurniture,
   onSaveToCatalog,
   onToast,
 }) => {
@@ -538,12 +543,27 @@ export const SelectionInspector: React.FC<Props> = ({
     );
   }
 
-  // 3) SELECTED FLOOR -> Instant floor material & tint
+  // 3) SELECTED FLOOR -> Instant floor material, tint & primary room controls
   if (selection.type === 'floor') {
+    const mainName = getMainRoomName(project);
+    const hasExtraRooms = (project.adjacentRooms?.length || 0) > 0;
     return (
       <div className="flex flex-col h-full text-xs">
-        {headerBar('Oda Zemini', `${(project.widthM * project.depthM).toFixed(1)} m² · Dokunarak seçildi`)}
+        {headerBar(
+          mainName,
+          `${project.widthM.toFixed(1)}×${project.depthM.toFixed(1)} m (${(project.widthM * project.depthM).toFixed(1)} m²)`,
+          onDeleteRoom ? () => onDeleteRoom('main') : undefined
+        )}
         <div className="flex-1 overflow-y-auto p-3.5 space-y-4">
+          <div className="space-y-1.5">
+            <span className="text-[10px] font-mono uppercase tracking-wider text-stone-500">Oda Adı</span>
+            <input
+              type="text"
+              value={mainName}
+              onChange={(e) => onUpdateProject((p) => ({ ...p, mainRoomName: e.target.value }))}
+              className="w-full px-2 py-1.5 border border-stone-300 bg-[#faf9f6] text-xs font-semibold"
+            />
+          </div>
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-[10px] font-mono uppercase tracking-wider text-stone-500">Zemin Malzemesi</span>
@@ -687,6 +707,31 @@ export const SelectionInspector: React.FC<Props> = ({
               </label>
             </div>
           </div>
+
+          {(onClearRoomFurniture || onDeleteRoom) && (
+            <div className="border-t border-stone-200 pt-3 space-y-1.5">
+              {onClearRoomFurniture && (
+                <button
+                  type="button"
+                  onClick={() => onClearRoomFurniture('main')}
+                  className="w-full py-2 border border-stone-300 hover:border-stone-950 bg-white text-stone-800 font-semibold text-[11px] flex items-center justify-center gap-1.5 transition"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Bu Odanın Eşyalarını Temizle</span>
+                </button>
+              )}
+              {onDeleteRoom && (
+                <button
+                  type="button"
+                  onClick={() => onDeleteRoom('main')}
+                  className="w-full py-2 border border-red-200 text-red-700 hover:bg-red-50 font-semibold text-[11px] flex items-center justify-center gap-1.5 transition"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>{hasExtraRooms ? 'Bu Odayı Sil' : 'Odayı Sıfırla (Boşalt)'}</span>
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </div>
     );
@@ -1217,6 +1262,10 @@ export const SelectionInspector: React.FC<Props> = ({
       }));
 
     const deleteRoom = () => {
+      if (onDeleteRoom) {
+        onDeleteRoom(room.id);
+        return;
+      }
       const minX = room.centerXM - room.widthM * 0.5;
       const maxX = room.centerXM + room.widthM * 0.5;
       const minZ = room.centerZM - room.depthM * 0.5;
@@ -1390,14 +1439,26 @@ export const SelectionInspector: React.FC<Props> = ({
             </div>
           )}
 
-          <button
-            type="button"
-            onClick={deleteRoom}
-            className="w-full py-2 border border-red-200 text-red-700 hover:bg-red-50 font-semibold text-[11px] flex items-center justify-center gap-1.5"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            <span>Bu Odayı Kaldır</span>
-          </button>
+          <div className="border-t border-stone-200 pt-3 space-y-1.5">
+            {onClearRoomFurniture && (
+              <button
+                type="button"
+                onClick={() => onClearRoomFurniture(room.id)}
+                className="w-full py-2 border border-stone-300 hover:border-stone-950 bg-white text-stone-800 font-semibold text-[11px] flex items-center justify-center gap-1.5 transition"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Bu Odanın Eşyalarını Temizle</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={deleteRoom}
+              className="w-full py-2 border border-red-200 text-red-700 hover:bg-red-50 font-semibold text-[11px] flex items-center justify-center gap-1.5 transition"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Bu Odayı Sil</span>
+            </button>
+          </div>
         </div>
       </div>
     );

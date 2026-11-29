@@ -55,6 +55,7 @@ import {
 } from './layoutSolver';
 import {
   WALL_LABELS,
+  getMainRoomName,
   getMezzanineBounds,
   type ArchMezzanine,
   type ArchPlacedObject,
@@ -513,7 +514,7 @@ export const PinterestAIPanel: React.FC<Props> = ({
     }
     return {
       id: 'main',
-      name: 'Ana Salon',
+      name: getMainRoomName(project),
       cx: 0,
       cz: 0,
       w: project.widthM,
@@ -2965,7 +2966,7 @@ export const PinterestAIPanel: React.FC<Props> = ({
                 className="w-full px-2 py-1.5 border border-stone-300 bg-white text-[11px] font-semibold text-stone-950 focus:outline-none focus:border-stone-950"
               >
                 <option value="main">
-                  01 · Ana Salon ({project.widthM.toFixed(1)}×{project.depthM.toFixed(1)} m)
+                  01 · {getMainRoomName(project)} ({project.widthM.toFixed(1)}×{project.depthM.toFixed(1)} m)
                 </option>
                 {(project.adjacentRooms || []).map((r, i) => (
                   <option key={r.id} value={r.id}>

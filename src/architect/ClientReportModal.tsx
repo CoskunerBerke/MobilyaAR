@@ -4,6 +4,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import {
   FLOOR_MATERIAL_LABELS,
   WALL_PATTERN_LABELS,
+  getMainRoomName,
   type ArchPlacedObject,
   type ArchRoomProject,
   type FloorMaterialKind,
@@ -210,7 +211,7 @@ export const ClientReportModal: React.FC<ClientReportModalProps> = ({
       {
         no: '01',
         id: 'main',
-        name: 'Ana Salon',
+        name: getMainRoomName(project),
         widthM: project.widthM,
         depthM: project.depthM,
         floorM2: project.widthM * project.depthM,

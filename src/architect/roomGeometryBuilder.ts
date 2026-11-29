@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {
   WALL_LABELS,
   getHouseBounds,
+  getMainRoomName,
   getMezzanineBounds,
   type ArchCurtainCove,
   type ArchDoor,
@@ -2013,7 +2014,7 @@ export function buildArchitecturalRoom(project: ArchRoomProject, roomRoot: THREE
       planLabelsGroup.add(m);
     };
 
-    makeRoomPlanTag('Ana Salon', W * D, 0, 0, W);
+    makeRoomPlanTag(getMainRoomName(project), W * D, 0, 0, W);
     for (const adj of adjacentRooms) {
       makeRoomPlanTag(adj.name, adj.widthM * adj.depthM, adj.centerXM, adj.centerZM, adj.widthM);
     }
@@ -2050,7 +2051,7 @@ export function buildArchitecturalRoom(project: ArchRoomProject, roomRoot: THREE
       room3dLabelsGroup.add(sp);
     };
 
-    makeRoom3dSprite('Ana Salon', 0, 0);
+    makeRoom3dSprite(getMainRoomName(project), 0, 0);
     for (const adj of adjacentRooms) {
       makeRoom3dSprite(adj.name, adj.centerXM, adj.centerZM);
     }
