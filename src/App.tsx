@@ -814,13 +814,21 @@ export function App() {
           loop
           muted
           playsInline
-          className="absolute inset-0 w-full h-full object-cover object-center opacity-40 pointer-events-none select-none"
+          preload="auto"
+          className="absolute inset-0 w-full h-full object-cover object-center opacity-85 pointer-events-none select-none"
         />
         <div
           className="absolute inset-0 pointer-events-none"
           style={{
             background:
-              'linear-gradient(180deg, rgba(11,11,10,0.82) 0%, rgba(11,11,10,0.68) 45%, rgba(11,11,10,0.96) 100%)',
+              'linear-gradient(96deg, rgba(10,10,9,0.78) 0%, rgba(10,10,9,0.50) 44%, rgba(10,10,9,0.16) 100%)',
+          }}
+        />
+        <div
+          className="absolute inset-0 pointer-events-none"
+          style={{
+            background:
+              'linear-gradient(180deg, rgba(10,10,9,0.28) 0%, rgba(10,10,9,0.06) 42%, rgba(10,10,9,0.82) 100%)',
           }}
         />
 
@@ -829,16 +837,16 @@ export function App() {
           <div className="max-w-3xl space-y-6">
             <div className="flex items-center gap-3">
               <span className="w-8 h-px bg-[#c9a277]" />
-              <p className="text-[11px] font-mono uppercase tracking-[0.22em] text-[#dfc29e]">
+              <p className="text-[11px] font-mono uppercase tracking-[0.22em] text-[#e8cfa9] drop-shadow-[0_1px_8px_rgba(0,0,0,0.65)]">
                 İç Mimarlık &amp; Mobilya Sunum Platformu
               </p>
             </div>
 
-            <h1 className="font-display text-4xl sm:text-5xl lg:text-[60px] font-bold tracking-[-0.03em] text-white leading-[1.04]">
+            <h1 className="font-display text-4xl sm:text-5xl lg:text-[60px] font-bold tracking-[-0.03em] text-white leading-[1.04] drop-shadow-[0_2px_22px_rgba(0,0,0,0.5)]">
               Odayı 3B tasarla, mobilyayı gerçek mekânda 1:1 göster.
             </h1>
 
-            <p className="text-sm sm:text-base text-stone-300 leading-relaxed max-w-2xl">
+            <p className="text-sm sm:text-base text-stone-200 leading-relaxed max-w-2xl drop-shadow-[0_1px_12px_rgba(0,0,0,0.55)]">
               MekanAR ile Pinterest fotoğrafını saniyeler içinde 3B odaya çevirip V-Ray render ve
               3ds Max çıktısı alabilir, mobilyalarını uygulama indirmeden telefon kamerasında 1:1
               ölçüyle gösterebilirsin.
@@ -848,10 +856,10 @@ export function App() {
 
         {/* Alt Hero: "Ne Yapmak İstiyorsun?" — 3 Ana Araca Tek Tıkla Doğrudan Giriş */}
         <div className="relative max-w-7xl w-full mx-auto px-4 lg:px-10 pb-10 lg:pb-14">
-          <p className="text-[11px] font-mono uppercase tracking-[0.2em] text-stone-400 mb-3.5">
+          <p className="text-[11px] font-mono uppercase tracking-[0.2em] text-stone-300 drop-shadow-[0_1px_8px_rgba(0,0,0,0.65)] mb-3.5">
             Ne yapmak istiyorsun? Seç ve hemen başla
           </p>
-          <div className="grid grid-cols-1 md:grid-cols-3 border border-white/15 bg-[#121210]/90 backdrop-blur-md divide-y md:divide-y-0 md:divide-x divide-white/15">
+          <div className="grid grid-cols-1 md:grid-cols-3 border border-white/15 bg-[#121210]/82 backdrop-blur-md divide-y md:divide-y-0 md:divide-x divide-white/15">
             {/* 01: Mimari 3B Stüdyo */}
             <a
               href="/mimari"
