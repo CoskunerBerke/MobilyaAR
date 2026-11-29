@@ -3636,6 +3636,18 @@ export const ArchitecturalStudioPage: React.FC = () => {
                 </>
               )}
             </div>
+
+            <span className="hidden lg:block w-px h-5 bg-stone-200 mx-0.5 shrink-0" aria-hidden="true" />
+
+            <a
+              href="/"
+              className="px-2.5 py-1.5 border border-stone-300 hover:border-stone-950 bg-[#faf9f6] hover:bg-stone-950 text-stone-800 hover:text-white text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition"
+              title="MekanAR (MobilyaAR) ana sayfasına geri dön"
+            >
+              <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden lg:inline">MekanAR&apos;a Geri Dön</span>
+              <span className="lg:hidden">MekanAR</span>
+            </a>
           </div>
         </header>
       )}
