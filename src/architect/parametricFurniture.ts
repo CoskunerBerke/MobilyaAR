@@ -2821,6 +2821,416 @@ export function buildParametricObject3D(
     stem.position.set(0, stemH * 0.5, -bowlR - 0.025);
     grp.add(stem);
     addBox(0.02, 0.02, 0.13, 0, stemH - 0.02, -bowlR + 0.03, metalMat, false);
+  } else if (obj.parametricKind === 'window_seat_bench') {
+    // Built-in Reading Nook / Window-Seat Storage Bench: paneled cabinet base + knobs + thick seat mattress + wainscot backrest
+    const cabCol = new THREE.Color(primaryHex || '#1e3148');
+    const cabMat = new THREE.MeshStandardMaterial({ color: cabCol, roughness: 0.42, metalness: 0.05 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: cabCol.clone().multiplyScalar(0.82), roughness: 0.48 });
+    const cushionMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(accentHex || '#d8cbba'), roughness: 0.9 });
+    const knobMat = new THREE.MeshStandardMaterial({ color: 0xc9b48a, roughness: 0.28, metalness: 0.85 });
+    const knobGeo = new THREE.SphereGeometry(0.012, 12, 10);
+    disposables.push(() => {
+      cabMat.dispose();
+      trimMat.dispose();
+      cushionMat.dispose();
+      knobMat.dispose();
+      knobGeo.dispose();
+    });
+    const baseH = Math.min(0.46, Math.max(0.36, H * 0.52));
+    const cushionH = Math.min(0.14, Math.max(0.09, H * 0.14));
+    const backH = Math.max(0.22, H - baseH - cushionH);
+    // Main lower cabinet box & recessed kickplate
+    addBox(W - 0.04, 0.07, D - 0.05, 0, 0.035, -0.02, trimMat);
+    addBox(W, baseH - 0.07, D, 0, 0.07 + (baseH - 0.07) * 0.5, 0, cabMat);
+    // Recessed Shaker cupboard doors + brass/nickel knobs along front face
+    const doorCount = Math.max(2, Math.min(4, Math.round(W / 0.48)));
+    const doorW = (W - 0.06) / doorCount;
+    for (let i = 0; i < doorCount; i++) {
+      const dx = -W * 0.5 + 0.03 + doorW * (i + 0.5);
+      addBox(doorW - 0.025, baseH - 0.13, 0.014, dx, 0.07 + (baseH - 0.07) * 0.5, D * 0.5 + 0.005, trimMat, false);
+      addBox(doorW - 0.08, baseH - 0.19, 0.01, dx, 0.07 + (baseH - 0.07) * 0.5, D * 0.5 + 0.01, cabMat, false);
+      const knob = new THREE.Mesh(knobGeo, knobMat);
+      const knobSide = i % 2 === 0 ? 1 : -1;
+      knob.position.set(dx + knobSide * (doorW * 0.32), baseH * 0.58, D * 0.5 + 0.022);
+      grp.add(knob);
+    }
+    // Overhanging wood seat lip + plush tailored upholstered cushion/mattress
+    addBox(W + 0.02, 0.025, D + 0.02, 0, baseH + 0.012, 0.005, trimMat);
+    addBox(W - 0.02, cushionH, D - 0.04, 0, baseH + 0.025 + cushionH * 0.5, 0.01, cushionMat);
+    // Subtle piping seam along front edge of cushion
+    addBox(W - 0.01, 0.012, 0.012, 0, baseH + 0.025 + cushionH, D * 0.5 - 0.015, trimMat, false);
+    // Vertical wainscot wood backrest against wall
+    if (backH > 0.15) {
+      addBox(W, backH, 0.04, 0, baseH + cushionH + backH * 0.5, -D * 0.5 + 0.02, cabMat);
+      addBox(W + 0.02, 0.035, 0.06, 0, H - 0.018, -D * 0.5 + 0.025, trimMat);
+      const grooves = Math.max(4, Math.round(W / 0.14));
+      for (let g = 1; g < grooves; g++) {
+        const gx = -W * 0.5 + (W * g) / grooves;
+        addBox(0.008, backH - 0.06, 0.008, gx, baseH + cushionH + backH * 0.5, -D * 0.5 + 0.042, trimMat, false);
+      }
+    }
+  } else if (obj.parametricKind === 'throw_pillow') {
+    // Plump 3D Decorative Throw Pillow / Cushion with optional woven stripes
+    const pilMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(primaryHex || '#d9d3c7'), roughness: 0.94 });
+    const stripeMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(accentHex || '#32455c'), roughness: 0.92 });
+    const geo = new THREE.SphereGeometry(0.5, 22, 16);
+    disposables.push(() => {
+      pilMat.dispose();
+      stripeMat.dispose();
+      geo.dispose();
+    });
+    const pWrap = new THREE.Group();
+    const body = new THREE.Mesh(geo, pilMat);
+    body.scale.set(W, H, Math.max(0.11, D));
+    body.castShadow = true;
+    body.receiveShadow = true;
+    pWrap.add(body);
+    // Add crisp subtle vertical stripe accents if accent differs clearly from primary
+    if (accentHex && accentHex.toLowerCase() !== (primaryHex || '').toLowerCase()) {
+      for (let s = -2; s <= 2; s++) {
+        const sx = s * (W * 0.15);
+        const st = new THREE.Mesh(new THREE.BoxGeometry(0.012, H * 0.78, Math.max(0.11, D) * 0.96), stripeMat);
+        disposables.push(() => st.geometry.dispose());
+        st.position.set(sx, 0, 0.005);
+        pWrap.add(st);
+      }
+    }
+    pWrap.position.set(0, H * 0.48, 0);
+    pWrap.rotation.x = -0.18;
+    grp.add(pWrap);
+  } else if (obj.parametricKind === 'built_in_bookcase' || obj.parametricKind === 'upper_bookcase') {
+    // Architectural Built-In Bookcase (Full-Height or Overhead Bridge) packed with colorful hardcover books!
+    const isUpper = obj.parametricKind === 'upper_bookcase';
+    const cabCol = new THREE.Color(primaryHex || '#1e3148');
+    const cabMat = new THREE.MeshStandardMaterial({ color: cabCol, roughness: 0.42, metalness: 0.05 });
+    const backMat = new THREE.MeshStandardMaterial({ color: cabCol.clone().multiplyScalar(0.75), roughness: 0.55 });
+    const bookPalette = [0x8b4532, 0xd4c3a3, 0x2c475e, 0x5c6b54, 0x9b6b3a, 0xc7a36a, 0x3b3a3e, 0xa85842];
+    const bookMats = bookPalette.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.78 }));
+    disposables.push(() => {
+      cabMat.dispose();
+      backMat.dispose();
+      bookMats.forEach((m) => m.dispose());
+    });
+    const thick = 0.032;
+    // Outer millwork casing + back panel + top crown molding
+    addBox(W, H, 0.018, 0, H * 0.5, -D * 0.5 + 0.009, backMat, false);
+    addBox(thick, H, D, -W * 0.5 + thick * 0.5, H * 0.5, 0, cabMat);
+    addBox(thick, H, D, W * 0.5 - thick * 0.5, H * 0.5, 0, cabMat);
+    addBox(W + 0.03, 0.055, D + 0.025, 0, H - 0.027, 0.008, cabMat);
+    addBox(W, thick, D, 0, thick * 0.5, 0, cabMat);
+
+    // Optional lower base cabinet section on full-height bookcases
+    const shelfStartY = isUpper ? thick : Math.min(0.62, H * 0.22);
+    if (!isUpper && shelfStartY > 0.25) {
+      addBox(W - thick * 2, 0.03, D, 0, shelfStartY, 0, cabMat);
+    }
+
+    // Interior vertical bays
+    const bays = Math.max(1, Math.min(4, Math.round(W / 0.62)));
+    const bayW = (W - thick * (bays + 1)) / bays;
+    for (let b = 1; b < bays; b++) {
+      const bx = -W * 0.5 + thick * (b + 0.5) + bayW * b;
+      addBox(thick * 0.85, H - thick * 2, D - 0.02, bx, H * 0.5, 0, cabMat);
+    }
+
+    // Horizontal shelves packed tightly with realistic varied-height books!
+    const availH = H - 0.06 - shelfStartY;
+    const shelfRows = isUpper ? Math.max(2, Math.min(3, Math.round(availH / 0.3))) : Math.max(4, Math.min(6, Math.round(availH / 0.34)));
+    const rowH = availH / shelfRows;
+    for (let r = 0; r < shelfRows; r++) {
+      const sy = shelfStartY + r * rowH;
+      if (r > 0) addBox(W - thick * 2, 0.024, D - 0.015, 0, sy, 0, cabMat);
+      for (let b = 0; b < bays; b++) {
+        const bayLeft = -W * 0.5 + thick * (b + 1) + bayW * b + 0.015;
+        const bayRight = bayLeft + bayW - 0.03;
+        let cx = bayLeft;
+        let bookIdx = r * 17 + b * 7;
+        while (cx + 0.035 < bayRight) {
+          const bw = 0.022 + ((bookIdx * 13) % 16) * 0.0012;
+          const bh = Math.min(rowH - 0.055, 0.17 + ((bookIdx * 29) % 11) * 0.011);
+          const bd = Math.min(D - 0.06, 0.15 + ((bookIdx * 7) % 5) * 0.012);
+          if (cx + bw > bayRight) break;
+          addBox(
+            bw,
+            bh,
+            bd,
+            cx + bw * 0.5,
+            sy + 0.012 + bh * 0.5,
+            -D * 0.5 + 0.03 + bd * 0.5,
+            bookMats[bookIdx % bookMats.length],
+            false
+          );
+          cx += bw + 0.004;
+          bookIdx++;
+        }
+      }
+    }
+  } else if (obj.parametricKind === 'arched_niche') {
+    // Architectural Oval / Semicircular Arched Alcove Portal Frame with recessed warm soffit spotlights
+    const trimCol = new THREE.Color(primaryHex || '#1e3148');
+    const trimMat = new THREE.MeshStandardMaterial({ color: trimCol, roughness: 0.4, metalness: 0.06 });
+    const innerMat = new THREE.MeshStandardMaterial({ color: trimCol.clone().multiplyScalar(0.72), roughness: 0.5 });
+    const spotMat = new THREE.MeshStandardMaterial({
+      color: 0xfff3d4,
+      emissive: 0xffd996,
+      emissiveIntensity: 1.6,
+      roughness: 0.2,
+    });
+    const pilasterW = Math.min(0.22, Math.max(0.11, W * 0.095));
+    const openW = Math.max(0.4, W - pilasterW * 2);
+    const archR = openW * 0.5;
+    const springY = Math.max(0.6, H - archR - 0.16);
+    const shape = new THREE.Shape();
+    shape.moveTo(-W * 0.5, 0);
+    shape.lineTo(W * 0.5, 0);
+    shape.lineTo(W * 0.5, H);
+    shape.lineTo(-W * 0.5, H);
+    shape.closePath();
+    const hole = new THREE.Path();
+    hole.moveTo(-archR, 0);
+    hole.lineTo(-archR, springY);
+    hole.absarc(0, springY, archR, Math.PI, 0, true);
+    hole.lineTo(archR, 0);
+    hole.closePath();
+    shape.holes.push(hole);
+    const extrudeDepth = Math.max(0.12, Math.min(0.48, D));
+    const archGeo = new THREE.ExtrudeGeometry(shape, { depth: extrudeDepth, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.01, bevelSegments: 2 });
+    const spotGeo = new THREE.CylinderGeometry(0.032, 0.032, 0.012, 16);
+    disposables.push(() => {
+      trimMat.dispose();
+      innerMat.dispose();
+      spotMat.dispose();
+      archGeo.dispose();
+      spotGeo.dispose();
+    });
+    const archMesh = new THREE.Mesh(archGeo, trimMat);
+    archMesh.position.set(0, 0, -extrudeDepth * 0.5);
+    archMesh.castShadow = true;
+    archMesh.receiveShadow = true;
+    grp.add(archMesh);
+    // Top architectural crown cornice + 2 recessed soffit spotlights
+    addBox(W + 0.05, 0.065, extrudeDepth + 0.05, 0, H - 0.03, 0.01, innerMat);
+    for (const sx of [-openW * 0.22, openW * 0.22]) {
+      const sp = new THREE.Mesh(spotGeo, spotMat);
+      sp.position.set(sx, Math.min(H - 0.14, springY + archR * 0.88), 0);
+      grp.add(sp);
+    }
+  } else if (obj.parametricKind === 'storage_basket') {
+    // Natural Woven Rattan / Seagrass Storage Basket with braided rim & side cutout handles
+    const weaveCol = new THREE.Color(primaryHex || '#b68c5a');
+    const weaveMat = new THREE.MeshStandardMaterial({ color: weaveCol, roughness: 0.92 });
+    const bandMat = new THREE.MeshStandardMaterial({ color: weaveCol.clone().multiplyScalar(0.84), roughness: 0.95 });
+    const handleMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(accentHex || '#7d5c36'), roughness: 0.85 });
+    disposables.push(() => {
+      weaveMat.dispose();
+      bandMat.dispose();
+      handleMat.dispose();
+    });
+    const t = 0.022;
+    addBox(W, t, D, 0, t * 0.5, 0, weaveMat);
+    addBox(W, H, t, 0, H * 0.5, D * 0.5 - t * 0.5, weaveMat);
+    addBox(W, H, t, 0, H * 0.5, -D * 0.5 + t * 0.5, weaveMat);
+    addBox(t, H, D, -W * 0.5 + t * 0.5, H * 0.5, 0, weaveMat);
+    addBox(t, H, D, W * 0.5 - t * 0.5, H * 0.5, 0, weaveMat);
+    // Woven horizontal ribbing & braided top rim
+    const rows = Math.max(3, Math.min(7, Math.round(H / 0.055)));
+    for (let i = 1; i < rows; i++) {
+      const ry = (H * i) / rows;
+      addBox(W + 0.008, 0.012, D + 0.008, 0, ry, 0, bandMat, false);
+    }
+    addBox(W + 0.02, 0.024, D + 0.02, 0, H - 0.012, 0, bandMat);
+    // Side handles
+    addBox(0.08, 0.024, 0.024, 0, H + 0.018, D * 0.5 - 0.01, handleMat, false);
+    addBox(0.08, 0.024, 0.024, 0, H + 0.018, -D * 0.5 + 0.01, handleMat, false);
+  } else if (obj.parametricKind === 'corner_wardrobe') {
+    // Built-In / Corner Sliding Barn-Door Wardrobe with black iron track, open interior hanging clothes & upper shelf!
+    const doorCol = new THREE.Color(primaryHex || '#cf7c89');
+    const doorMat = new THREE.MeshStandardMaterial({ color: doorCol, roughness: 0.48 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: doorCol.clone().multiplyScalar(0.84), roughness: 0.52 });
+    const insideMat = new THREE.MeshStandardMaterial({ color: 0xf0e9e0, roughness: 0.85 });
+    const ironMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(accentHex || '#202124'), roughness: 0.35, metalness: 0.82 });
+    const clothPalette = [0xf5efe6, 0xead6cf, 0xd8c3b8, 0xf2e4d8, 0xc9b5a6];
+    const clothMats = clothPalette.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 }));
+    const rodGeo = new THREE.CylinderGeometry(0.012, 0.012, W - 0.14, 12);
+    rodGeo.rotateZ(Math.PI / 2);
+    disposables.push(() => {
+      doorMat.dispose();
+      trimMat.dispose();
+      insideMat.dispose();
+      ironMat.dispose();
+      clothMats.forEach((m) => m.dispose());
+      rodGeo.dispose();
+    });
+    // Carcass sides, back, crown header & upper storage shelf
+    addBox(W, H, 0.025, 0, H * 0.5, -D * 0.5 + 0.012, insideMat, false);
+    addBox(0.04, H, D, -W * 0.5 + 0.02, H * 0.5, 0, doorMat);
+    addBox(0.04, H, D, W * 0.5 - 0.02, H * 0.5, 0, doorMat);
+    const headerH = Math.min(0.45, H * 0.18);
+    addBox(W, headerH, D, 0, H - headerH * 0.5, 0, doorMat);
+    addBox(W + 0.04, 0.055, D + 0.03, 0, H - 0.028, 0.01, trimMat);
+    const shelfY = H - headerH - 0.28;
+    addBox(W - 0.08, 0.028, D - 0.06, 0, shelfY, -0.02, insideMat);
+    // Hanging rod + garments visible through parted sliding barn doors
+    const rod = new THREE.Mesh(rodGeo, ironMat);
+    rod.position.set(0, shelfY - 0.12, -0.02);
+    grp.add(rod);
+    const garmentCount = Math.max(4, Math.min(8, Math.round((W - 0.35) / 0.11)));
+    for (let i = 0; i < garmentCount; i++) {
+      const gx = -W * 0.24 + (i / Math.max(1, garmentCount - 1)) * (W * 0.48);
+      addBox(0.042, 0.78, 0.34, gx, shelfY - 0.54, -0.02, clothMats[i % clothMats.length], false);
+    }
+    // Two parted sliding barn doors (left & right wings) + heavy black overhead iron track & straps
+    const doorH = H - headerH - 0.02;
+    const wingW = W * 0.26;
+    for (const side of [-1, 1]) {
+      const wx = side * (W * 0.5 - wingW * 0.5);
+      addBox(wingW, doorH, 0.032, wx, doorH * 0.5, D * 0.5 + 0.018, doorMat);
+      addBox(wingW - 0.05, doorH - 0.08, 0.012, wx, doorH * 0.5, D * 0.5 + 0.034, trimMat, false);
+      // Black barn-door hanger strap + roller wheel + handle
+      addBox(0.03, 0.16, 0.016, wx - side * (wingW * 0.24), doorH - 0.03, D * 0.5 + 0.042, ironMat, false);
+      addBox(0.018, 0.14, 0.024, wx - side * (wingW * 0.36), doorH * 0.46, D * 0.5 + 0.044, ironMat, false);
+    }
+    // Full-width black sliding rail bar across front top
+    addBox(W + 0.06, 0.036, 0.026, 0, doorH + 0.05, D * 0.5 + 0.04, ironMat);
+  } else if (obj.parametricKind === 'book_stack') {
+    // Curated Row / Stack of Hardcover Books
+    const cols = [
+      new THREE.Color(primaryHex || '#2c475e'),
+      new THREE.Color(accentHex || '#c7a36a'),
+      new THREE.Color('#8b4532'),
+      new THREE.Color('#d8cbb8'),
+      new THREE.Color('#4d5f4a'),
+    ];
+    const mats = cols.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.78 }));
+    disposables.push(() => mats.forEach((m) => m.dispose()));
+    const count = Math.max(4, Math.min(12, Math.round(W / 0.04)));
+    const bw = (W - 0.02) / count;
+    for (let i = 0; i < count; i++) {
+      const bh = H * (0.76 + ((i * 19) % 5) * 0.06);
+      const bx = -W * 0.5 + 0.01 + bw * (i + 0.5);
+      addBox(bw - 0.004, bh, D * 0.92, bx, bh * 0.5, 0, mats[i % mats.length]);
+    }
+  } else if (obj.parametricKind === 'shoe_bench') {
+    // Entryway Cushioned Bench with Lower Slatted Shoe Shelf
+    const woodMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(primaryHex || '#9b744d'), roughness: 0.55 });
+    const padMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(accentHex || '#dcd4c6'), roughness: 0.9 });
+    disposables.push(() => {
+      woodMat.dispose();
+      padMat.dispose();
+    });
+    const padH = 0.07;
+    const legH = H - padH;
+    for (const lx of [-W * 0.45, W * 0.45]) {
+      for (const lz of [-D * 0.42, D * 0.42]) {
+        addBox(0.04, legH, 0.04, lx, legH * 0.5, lz, woodMat);
+      }
+    }
+    addBox(W, 0.03, D, 0, legH - 0.015, 0, woodMat);
+    addBox(W - 0.02, padH, D - 0.02, 0, legH + padH * 0.5, 0, padMat);
+    // Lower slatted shoe rack
+    const slats = 4;
+    for (let s = 0; s < slats; s++) {
+      const sz = -D * 0.34 + (s / (slats - 1)) * (D * 0.68);
+      addBox(W - 0.08, 0.018, 0.04, 0, 0.14, sz, woodMat, false);
+    }
+  } else if (obj.parametricKind === 'bunk_bed') {
+    // Two-Story Bunk Bed with mattresses, pillows, safety rail & front ladder
+    const frameMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(primaryHex || '#b68f64'), roughness: 0.52 });
+    const mattMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(accentHex || '#f2efe9'), roughness: 0.9 });
+    const pilMat = new THREE.MeshStandardMaterial({ color: 0xe6dfd3, roughness: 0.92 });
+    disposables.push(() => {
+      frameMat.dispose();
+      mattMat.dispose();
+      pilMat.dispose();
+    });
+    for (const lx of [-W * 0.47, W * 0.47]) {
+      for (const lz of [-D * 0.47, D * 0.47]) {
+        addBox(0.065, H, 0.065, lx, H * 0.5, lz, frameMat);
+      }
+    }
+    const y1 = 0.32;
+    const y2 = Math.max(1.18, H * 0.64);
+    for (const by of [y1, y2]) {
+      addBox(W - 0.06, 0.08, D - 0.06, 0, by, 0, frameMat);
+      addBox(W - 0.12, 0.16, D - 0.12, 0, by + 0.12, 0, mattMat);
+      addBox(W * 0.55, 0.1, 0.36, 0, by + 0.24, -D * 0.3, pilMat, false);
+    }
+    // Upper guardrail
+    addBox(W - 0.1, 0.05, 0.03, 0, y2 + 0.42, D * 0.47, frameMat);
+    addBox(W - 0.1, 0.05, 0.03, 0, y2 + 0.42, -D * 0.47, frameMat);
+    // Front climbing ladder
+    const ladX = W * 0.34;
+    addBox(0.035, y2 + 0.35, 0.035, ladX - 0.16, (y2 + 0.35) * 0.5, D * 0.49, frameMat);
+    addBox(0.035, y2 + 0.35, 0.035, ladX + 0.16, (y2 + 0.35) * 0.5, D * 0.49, frameMat);
+    for (let r = 1; r <= 4; r++) {
+      addBox(0.32, 0.025, 0.03, ladX, r * (y2 * 0.24), D * 0.49, frameMat, false);
+    }
+  } else if (obj.parametricKind === 'crib') {
+    // Slatted Baby Crib with raised mattress
+    const woodMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(primaryHex || '#d8bfa0'), roughness: 0.5 });
+    const mattMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(accentHex || '#f6f4ef'), roughness: 0.92 });
+    disposables.push(() => {
+      woodMat.dispose();
+      mattMat.dispose();
+    });
+    for (const lx of [-W * 0.47, W * 0.47]) {
+      for (const lz of [-D * 0.47, D * 0.47]) {
+        addBox(0.04, H, 0.04, lx, H * 0.5, lz, woodMat);
+      }
+    }
+    const deckY = H * 0.36;
+    addBox(W - 0.06, 0.14, D - 0.06, 0, deckY + 0.07, 0, mattMat);
+    // Top & bottom rails + vertical spindles on front & back
+    for (const rz of [-D * 0.47, D * 0.47]) {
+      addBox(W, 0.04, 0.03, 0, H - 0.02, rz, woodMat);
+      addBox(W, 0.04, 0.03, 0, deckY - 0.02, rz, woodMat);
+      const cnt = Math.max(6, Math.round(W / 0.11));
+      for (let i = 1; i < cnt; i++) {
+        const sx = -W * 0.46 + (i / cnt) * (W * 0.92);
+        addBox(0.016, H - deckY, 0.016, sx, deckY + (H - deckY) * 0.5, rz, woodMat, false);
+      }
+    }
+    for (const rx of [-W * 0.47, W * 0.47]) {
+      addBox(0.03, 0.04, D, rx, H - 0.02, 0, woodMat);
+      addBox(0.03, 0.04, D, rx, deckY - 0.02, 0, woodMat);
+    }
+  } else if (obj.parametricKind === 'hanging_chair') {
+    // Woven Rattan Hanging Egg Chair with curved C-stand and seat cushion
+    const standMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(accentHex || '#242528'), roughness: 0.35, metalness: 0.78 });
+    const rattanMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(primaryHex || '#c29b6c'), roughness: 0.85, side: THREE.DoubleSide });
+    const cushMat = new THREE.MeshStandardMaterial({ color: 0xf2ede4, roughness: 0.94 });
+    const baseRing = new THREE.TorusGeometry(Math.min(W, D) * 0.44, 0.022, 12, 32);
+    baseRing.rotateX(Math.PI / 2);
+    const poleGeo = new THREE.CylinderGeometry(0.022, 0.026, H * 0.96, 16);
+    const eggGeo = new THREE.SphereGeometry(Math.min(W, D) * 0.42, 22, 18, 0, Math.PI * 1.45, 0.25, Math.PI * 0.78);
+    eggGeo.rotateY(-Math.PI * 0.22);
+    const cushGeo = new THREE.SphereGeometry(Math.min(W, D) * 0.32, 18, 12);
+    disposables.push(() => {
+      standMat.dispose();
+      rattanMat.dispose();
+      cushMat.dispose();
+      baseRing.dispose();
+      poleGeo.dispose();
+      eggGeo.dispose();
+      cushGeo.dispose();
+    });
+    const base = new THREE.Mesh(baseRing, standMat);
+    base.position.y = 0.022;
+    grp.add(base);
+    const pole = new THREE.Mesh(poleGeo, standMat);
+    pole.position.set(0, H * 0.48, -D * 0.36);
+    grp.add(pole);
+    addBox(0.035, 0.035, D * 0.44, 0, H - 0.04, -D * 0.16, standMat);
+    addBox(0.012, H * 0.18, 0.012, 0, H - H * 0.13, 0.02, standMat, false);
+    const egg = new THREE.Mesh(eggGeo, rattanMat);
+    egg.scale.set(1, 1.22, 0.92);
+    egg.position.set(0, H * 0.5, 0.04);
+    egg.castShadow = true;
+    grp.add(egg);
+    const cush = new THREE.Mesh(cushGeo, cushMat);
+    cush.scale.set(1, 0.38, 0.95);
+    cush.position.set(0, H * 0.34, 0.06);
+    grp.add(cush);
   }
 
   return {

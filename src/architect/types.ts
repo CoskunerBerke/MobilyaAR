@@ -187,6 +187,18 @@ export type ParametricFurnitureKind =
   | 'bathroom_shelf'
   | 'laundry_basket'
   | 'washer'
+  | 'window_seat_bench'
+  | 'throw_pillow'
+  | 'built_in_bookcase'
+  | 'upper_bookcase'
+  | 'arched_niche'
+  | 'storage_basket'
+  | 'corner_wardrobe'
+  | 'book_stack'
+  | 'shoe_bench'
+  | 'bunk_bed'
+  | 'crib'
+  | 'hanging_chair'
   | 'wall_art';
 
 export interface WallFinish {

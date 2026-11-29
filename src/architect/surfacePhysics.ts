@@ -50,6 +50,13 @@ const MAJOR_FLOOR_KINDS = new Set<string>([
   'tv_wall_unit',
   'tv_baza',
   'bookshelf',
+  'built_in_bookcase',
+  'corner_wardrobe',
+  'window_seat_bench',
+  'shoe_bench',
+  'bunk_bed',
+  'crib',
+  'hanging_chair',
   'stairs',
   'nightstand',
   'sideboard',
@@ -73,6 +80,11 @@ const NON_SUPPORT_KINDS = new Set<string>([
   'bathroom_mirror',
   'wall_clock',
   'wall_sconce',
+  'arched_niche',
+  'throw_pillow',
+  'book_stack',
+  'storage_basket',
+  'hanging_chair',
   'wall_tv',
   'range_hood',
   'shower_set',
@@ -118,15 +130,31 @@ export function isBedObject(o: ArchPlacedObject): boolean {
 }
 
 export function isSeatObject(o: ArchPlacedObject): boolean {
-  if (o.parametricKind === 'sofa' || o.parametricKind === 'armchair') return true;
+  if (
+    o.parametricKind === 'sofa' ||
+    o.parametricKind === 'l_sofa' ||
+    o.parametricKind === 'armchair' ||
+    o.parametricKind === 'window_seat_bench' ||
+    o.parametricKind === 'dining_bench' ||
+    o.parametricKind === 'shoe_bench'
+  ) {
+    return true;
+  }
   return SEAT_REGEX.test(`${o.name} ${o.category}`);
 }
 
 /** True for open-compartment shelving units (bookcases, wall shelf units, TV units, display cabinets) that accept interior items/shelves */
 export function isOpenShelvingHost(host: ArchPlacedObject): boolean {
   if (host.mountMode === 'rug' || host.mountMode === 'ceiling') return false;
-  if (host.heightM < 0.75) return false;
-  if (host.parametricKind === 'bookshelf' || host.parametricKind === 'tv_wall_unit') return true;
+  if (host.heightM < 0.55) return false;
+  if (
+    host.parametricKind === 'bookshelf' ||
+    host.parametricKind === 'built_in_bookcase' ||
+    host.parametricKind === 'upper_bookcase' ||
+    host.parametricKind === 'tv_wall_unit'
+  ) {
+    return true;
+  }
   return OPEN_SHELVING_REGEX.test(`${host.name} ${host.category}`);
 }
 

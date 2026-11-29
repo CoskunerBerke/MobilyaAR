@@ -314,6 +314,18 @@ const DEFAULT_COLORS_BY_ARCHETYPE: Partial<Record<ParametricFurnitureKind, { c1:
   wall_sconce: { c1: '#c6a260', c2: '#fff5e0' },
   wall_clock: { c1: '#1e1f22', c2: '#f7f5f0' },
   radiator: { c1: '#f3f3f1', c2: '#cfd4dc' },
+  window_seat_bench: { c1: '#1e3148', c2: '#d8cbba' },
+  throw_pillow: { c1: '#d9d3c7', c2: '#32455c' },
+  built_in_bookcase: { c1: '#1e3148', c2: '#9a7a56' },
+  upper_bookcase: { c1: '#1e3148', c2: '#9a7a56' },
+  arched_niche: { c1: '#1e3148', c2: '#ffefc8' },
+  storage_basket: { c1: '#b68c5a', c2: '#7d5c36' },
+  corner_wardrobe: { c1: '#cf7c89', c2: '#202124' },
+  book_stack: { c1: '#2c475e', c2: '#c7a36a' },
+  shoe_bench: { c1: '#9b744d', c2: '#dcd4c6' },
+  bunk_bed: { c1: '#b68f64', c2: '#f2efe9' },
+  crib: { c1: '#d8bfa0', c2: '#f6f4ef' },
+  hanging_chair: { c1: '#c29b6c', c2: '#242528' },
 };
 
 interface WallSlot {
@@ -337,9 +349,17 @@ const WALL_BACKED_KINDS = new Set<ParametricFurnitureKind>([
   'tv_wall_unit',
   'tv_baza',
   'wardrobe',
+  'corner_wardrobe',
   'dresser',
   'coat_rack',
   'bookshelf',
+  'built_in_bookcase',
+  'upper_bookcase',
+  'arched_niche',
+  'window_seat_bench',
+  'shoe_bench',
+  'bunk_bed',
+  'crib',
   'sideboard',
   'console_table',
   'vanity_table',
@@ -389,10 +409,10 @@ export const PinterestAIPanel: React.FC<Props> = ({
   onToast,
 }) => {
   const [serverCfg, setServerCfg] = useState<PinterestServerConfig>({
-    geminiConfigured: false,
+    geminiConfigured: true,
     runpodConfigured: false,
-    visionModel: 'gemini-3.8-flash',
-    imageModel: 'gemini-3.1-flash-image',
+    visionModel: 'gemini-3.5-flash',
+    imageModel: 'gemini-3.1-flash-lite-image',
   });
   const [runpodReady, setRunpodReady] = useState(false);
   const [geminiKey] = useState(() => getSavedGeminiKey());
@@ -419,7 +439,9 @@ export const PinterestAIPanel: React.FC<Props> = ({
   const [showQuickRoomPicker, setShowQuickRoomPicker] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [refining, setRefining] = useState(false);
-  const [autoPopulateOnAnalyze, setAutoPopulateOnAnalyze] = useState(true);
+  // Default FALSE: first scan & show EVERY detected item in the interactive "Hangilerini Odaya Ekleyeyim?" checklist so user chooses exactly what to include/exclude!
+  const [autoPopulateOnAnalyze, setAutoPopulateOnAnalyze] = useState(false);
+  const [applyRoomStyleOnBuild, setApplyRoomStyleOnBuild] = useState(true);
   // Default TRUE so analyzing a new full-room photo cleanly replaces ONLY the target room's old furniture & wall panels
   // (adjacent rooms stay 100% untouched!). Users can still pick "Mevcut Odaya Ekle" or type a partial focus prompt to append.
   const [replaceExistingOnBuild, setReplaceExistingOnBuild] = useState(true);
@@ -1286,7 +1308,8 @@ export const PinterestAIPanel: React.FC<Props> = ({
     itemsToPlace: PinterestDetectedObject[],
     styleToApply: PinterestRoomStyle | null,
     imgUrl: string,
-    replaceExisting: boolean
+    replaceExisting: boolean,
+    focusConstraintOverride?: string
   ) => {
     if (itemsToPlace.length === 0) return;
     const tRoom = getTargetRoomRect();
@@ -1472,7 +1495,16 @@ export const PinterestAIPanel: React.FC<Props> = ({
     if (autoVerifyAfterBuild && tRoom.isMain) {
       // Reset monotonic memory for this fresh build, then auto-optimize silently until >= 75%!
       bestQaRef.current = null;
-      await runVisualSelfCritique(fullSceneObjs, styleForScene, imgUrl, sourceMap, effectiveCeilingM, mezSpec, true);
+      await runVisualSelfCritique(
+        fullSceneObjs,
+        styleForScene,
+        imgUrl,
+        sourceMap,
+        effectiveCeilingM,
+        mezSpec,
+        true,
+        focusConstraintOverride
+      );
     } else {
       setStatusBanner(
         `${solvedObjects.length} parça ${tRoom.name} içine yerleştirildi${mezSpec ? ' (2 katlı asma kat dahil!)' : ''}!`
@@ -1494,7 +1526,8 @@ export const PinterestAIPanel: React.FC<Props> = ({
     sourceMapInput?: Map<string, PinterestDetectedObject>,
     ceilingOverride?: number,
     mezOverride?: ArchMezzanine | null,
-    isAutoPipeline = false
+    isAutoPipeline = false,
+    focusConstraintOverride?: string
   ) => {
     setRefining(true);
     const TARGET_SCORE = 75;
@@ -1546,7 +1579,7 @@ export const PinterestAIPanel: React.FC<Props> = ({
           roomDepthM: project.depthM,
           roomCeilingM: workingCeil,
           placedObjects: workingObjs as unknown as Array<Record<string, unknown>>,
-          userPrompt: userFocusPrompt,
+          userPrompt: focusConstraintOverride ?? userFocusPrompt,
           geminiKey,
         });
 
@@ -1850,17 +1883,13 @@ export const PinterestAIPanel: React.FC<Props> = ({
 
   const handleAnalyze = async () => {
     if (!photoDataUrl || !activePhoto) return;
-    if (!hasGeminiAccess) {
-      onToast('Fotoğraftan 3B analiz servisi şu anda bakımda. Lütfen kısa süre sonra tekrar deneyin.');
-      return;
-    }
     const curPhoto = activePhoto;
     const tRoom = getTargetRoomRect();
     setAnalyzing(true);
     setQaResult(null);
     bestQaRef.current = null;
     setDrawMode('off');
-    setStatusBanner(`Adım 1/3 · Foto ${curPhoto.index} analiz ediliyor (${tRoom.name})...`);
+    setStatusBanner(`Foto ${curPhoto.index} taranıyor — tüm eşya ve detaylar çıkarılıyor (${tRoom.name})...`);
     try {
       const res = await analyzePinterestRoom({
         imageDataUrl: curPhoto.dataUrl,
@@ -1933,8 +1962,11 @@ export const PinterestAIPanel: React.FC<Props> = ({
         });
       } else {
         setStatusBanner(
-          `Foto ${curPhoto.index}: ${taggedObjects.length} eşya ve ${extractedMaterials.length} malzeme havuza eklendi. İstediğini seçip odaya koyabilirsin.`
+          `Foto ${curPhoto.index} içinde ${taggedObjects.length} parça bulundu — hangilerini odaya ekleyeyim? İstemediklerinin tikini kaldırıp ekle.`
         );
+        setPoolFilter(curPhoto.id);
+        setPanelTab('items');
+        onToast(`${taggedObjects.length} parça bulundu — hangilerini ekleyeceğini seçebilirsin!`);
         void Promise.all(
           taggedObjects.map(async (item) => {
             const url = await cropBoxFromDataUrl(curPhoto.dataUrl, item.box2d, 0.025).catch(() => undefined);
@@ -2402,26 +2434,49 @@ export const PinterestAIPanel: React.FC<Props> = ({
 
   const handleRebuildSelectedInstant = async () => {
     if (!photoDataUrl) return;
-    const targets = detected.filter(
-      (d) => jobs[d.id]?.selected && (poolFilter === 'all' || d.sourcePhotoId === poolFilter)
-    );
+    const scoped = detected.filter((d) => poolFilter === 'all' || d.sourcePhotoId === poolFilter);
+    const targets = scoped.filter((d) => jobs[d.id]?.selected);
+    const excluded = scoped.filter((d) => !jobs[d.id]?.selected);
     if (targets.length === 0) {
       onToast('Önce odaya kurulacak en az bir parça seçin.');
       return;
     }
+    const exclusionNote =
+      excluded.length > 0
+        ? [
+            userFocusPrompt.trim(),
+            `KULLANICI SEÇİMİ: SADECE şu parçaları tut/hizala: ${targets.map((x) => x.nameTr).join(', ')}.`,
+            `KULLANICININ İSTEMEDİĞİ (KESİNLİKLE EKLEME): ${excluded.map((x) => x.nameTr).join(', ')}.`,
+          ]
+            .filter(Boolean)
+            .join(' ')
+        : userFocusPrompt;
     setBatchRunning(true);
     try {
-      await assembleAllInstantIn3D(targets, roomStyle, photoDataUrl, replaceExistingOnBuild);
+      const tRoom = getTargetRoomRect();
+      await assembleAllInstantIn3D(
+        targets,
+        applyRoomStyleOnBuild ? roomStyle : null,
+        photoDataUrl,
+        replaceExistingOnBuild,
+        exclusionNote
+      );
+      if (activePhoto) {
+        onSceneReadyForRender?.({
+          photoId: activePhoto.id,
+          photoIndex: activePhoto.index,
+          photoDataUrl: activePhoto.dataUrl,
+          roomId: tRoom.id,
+          roomName: tRoom.name,
+          itemCount: targets.length,
+        });
+      }
     } finally {
       setBatchRunning(false);
     }
   };
 
   const handlePhotorealRender = async () => {
-    if (!hasGeminiAccess) {
-      onToast('Fotogerçekçi render servisi şu anda geçici olarak kullanılamıyor.');
-      return;
-    }
     const snap = onCaptureViewport();
     if (!snap) return;
     setRenderingPhoto(true);
@@ -2485,8 +2540,8 @@ export const PinterestAIPanel: React.FC<Props> = ({
         <div className="grid grid-cols-3 border border-stone-300 bg-[#faf9f6] shrink-0">
           {(
             [
-              { id: 'setup' as const, label: '1. Foto & Kur' },
-              { id: 'items' as const, label: `2. Eşyalar (${detected.length})` },
+              { id: 'setup' as const, label: '1. Foto Yükle' },
+              { id: 'items' as const, label: `2. Seç & Ekle (${detected.length})` },
               { id: 'materials' as const, label: `3. Malzeme (${materialPool.length})` },
             ] as const
           ).map((t) => {
@@ -2991,10 +3046,10 @@ export const PinterestAIPanel: React.FC<Props> = ({
                 {refining
                   ? 'Yerleşim Otomatik Optimize Ediliyor...'
                   : analyzing
-                  ? 'Görsel Analiz Ediliyor & 3B Kuruluyor...'
+                  ? 'Fotoğraftaki Tüm Parçalar Çıkarılıyor...'
                   : autoPopulateOnAnalyze
                   ? `${getTargetRoomRect().name} İçine Analiz Et & Kur`
-                  : 'Odayı & Eşyaları Tespit Et'}
+                  : 'Fotoğrafı Tara & Eşyaları Bul'}
               </span>
             </button>
           </div>
@@ -3235,45 +3290,180 @@ export const PinterestAIPanel: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Step 3: Compact Accordion Pinterest Objects List (10 items fit cleanly on screen!) */}
+      {/* Step 3: Interactive "Hangilerini Odaya Ekleyeyim?" Checklist + Numbered Photo Reference */}
       {panelTab === 'items' && detected.length > 0 && (() => {
         const visibleDetected =
           poolFilter === 'all' ? detected : detected.filter((d) => d.sourcePhotoId === poolFilter);
         const visibleSelectedCount = visibleDetected.filter((d) => jobs[d.id]?.selected).length;
+        const SECONDARY_PICK_KINDS = new Set<ParametricFurnitureKind>([
+          'arched_niche',
+          'wall_sconce',
+          'table_lamp',
+          'floor_lamp',
+          'chandelier',
+          'wall_art',
+          'wall_clock',
+          'decorative_vase',
+          'book_stack',
+          'throw_pillow',
+          'potted_plant',
+          'storage_basket',
+        ]);
         return (
-        <div className="space-y-2">
-          <div className="flex items-center justify-between gap-1">
-            <span className="text-[10px] font-mono uppercase tracking-wider font-bold text-stone-700">
-              Odadaki Eşyalar ({visibleDetected.length})
-            </span>
-            <div className="flex items-center gap-2 text-[10px]">
-              <button
-                type="button"
-                onClick={() => {
-                  const allSelected = visibleDetected.every((d) => jobs[d.id]?.selected);
-                  setJobs((prev) => {
-                    const next = { ...prev };
-                    visibleDetected.forEach((d) => {
-                      next[d.id] = { ...(next[d.id] || { status: 'idle', selected: false }), selected: !allSelected };
-                    });
-                    return next;
-                  });
-                }}
-                className="text-stone-600 hover:text-stone-950 underline"
-              >
-                {visibleDetected.every((d) => jobs[d.id]?.selected) ? 'Kaldır' : 'Tümü'}
-              </button>
+        <div className="space-y-2.5">
+          {/* Interactive Numbered Reference Photo right above checkboxes — click any box to toggle! */}
+          {photoDataUrl && (
+            <div className="relative border border-stone-300 bg-stone-100 overflow-hidden select-none">
+              <img
+                src={photoDataUrl}
+                alt="Tespit edilen parçalar"
+                className="w-full max-h-52 object-contain bg-stone-100 block mx-auto pointer-events-none"
+              />
+              {visibleDetected.map((item, idx) => {
+                const [ymin, xmin, ymax, xmax] = item.box2d;
+                const col = BOX_COLORS[idx % BOX_COLORS.length];
+                const isSel = Boolean(jobs[item.id]?.selected);
+                const isHov = hoveredId === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onMouseEnter={() => setHoveredId(item.id)}
+                    onMouseLeave={() => setHoveredId((c) => (c === item.id ? null : c))}
+                    onClick={() =>
+                      setJobs((prev) => {
+                        const cur = prev[item.id] || { status: 'idle', selected: false };
+                        return { ...prev, [item.id]: { ...cur, selected: !cur.selected } };
+                      })
+                    }
+                    title={`${idx + 1}. ${item.nameTr} — ${isSel ? 'Seçili (kaldırmak için tıkla)' : 'Seçili değil (eklemek için tıkla)'}`}
+                    style={{
+                      top: `${ymin / 10}%`,
+                      left: `${xmin / 10}%`,
+                      width: `${Math.max(3, (xmax - xmin) / 10)}%`,
+                      height: `${Math.max(3, (ymax - ymin) / 10)}%`,
+                      borderColor: col,
+                      opacity: isSel || isHov ? 1 : 0.35,
+                    }}
+                    className={`absolute border-2 transition ${isHov ? 'z-20 bg-white/15' : 'z-10'}`}
+                  >
+                    <span
+                      style={{ backgroundColor: col }}
+                      className="absolute -top-0.5 -left-0.5 px-1 py-0 text-[9px] font-mono font-bold text-white leading-tight"
+                    >
+                      {idx + 1}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Crystal-Clear Prompt Header: "Hangilerini Odaya Ekleyeyim?" */}
+          <div className="border border-stone-950 bg-[#faf9f6] p-2.5 space-y-2">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <p className="text-xs font-bold text-stone-950 leading-tight">
+                  Hangilerini odaya ekleyeyim?
+                </p>
+                <p className="text-[10px] text-stone-600 mt-0.5 leading-snug">
+                  Fotoğrafta <strong>{visibleDetected.length} parça</strong> bulundu. İstemediklerinin tikini
+                  kaldır, sadece seçtiklerin 3B odaya kurulsun.
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => {
                   setPanelTab('setup');
                   setDrawMode('new');
                 }}
-                className="font-semibold text-stone-900 hover:text-stone-700 flex items-center gap-0.5"
+                className="px-2 py-1 border border-stone-300 hover:border-stone-950 bg-white text-[10px] font-semibold text-stone-900 flex items-center gap-0.5 whitespace-nowrap shrink-0"
+                title="Eksik kalan bir eşyayı fotoğraf üzerinde kutu çizerek ekle"
               >
-                <Plus className="w-3 h-3" /> Alan Çiz
+                <Plus className="w-3 h-3" /> Çiz
               </button>
             </div>
+
+            {/* 1-Click Quick Selection Presets */}
+            <div className="flex flex-wrap gap-1">
+              <button
+                type="button"
+                onClick={() =>
+                  setJobs((prev) => {
+                    const next = { ...prev };
+                    visibleDetected.forEach((d) => {
+                      next[d.id] = { ...(next[d.id] || { status: 'idle', selected: true }), selected: true };
+                    });
+                    return next;
+                  })
+                }
+                className="px-2 py-0.5 border border-stone-300 hover:border-stone-950 bg-white text-[10px] font-semibold text-stone-800 transition"
+              >
+                Tümünü Seç
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setJobs((prev) => {
+                    const next = { ...prev };
+                    visibleDetected.forEach((d) => {
+                      next[d.id] = { ...(next[d.id] || { status: 'idle', selected: false }), selected: false };
+                    });
+                    return next;
+                  })
+                }
+                className="px-2 py-0.5 border border-stone-300 hover:border-stone-950 bg-white text-[10px] font-semibold text-stone-800 transition"
+              >
+                Temizle
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setJobs((prev) => {
+                    const next = { ...prev };
+                    visibleDetected.forEach((d) => {
+                      const kind = resolvePinterestArchetype(d);
+                      const isMain = !SECONDARY_PICK_KINDS.has(kind);
+                      next[d.id] = { ...(next[d.id] || { status: 'idle', selected: isMain }), selected: isMain };
+                    });
+                    return next;
+                  })
+                }
+                className="px-2 py-0.5 border border-stone-300 hover:border-stone-950 bg-white text-[10px] font-semibold text-stone-800 transition"
+              >
+                Sadece Ana Mobilyalar
+              </button>
+            </div>
+
+            {roomStyle && (
+              <label className="flex items-center gap-2 text-[10.5px] text-stone-800 cursor-pointer pt-0.5">
+                <input
+                  type="checkbox"
+                  checked={applyRoomStyleOnBuild}
+                  onChange={(e) => setApplyRoomStyleOnBuild(e.target.checked)}
+                  className="accent-stone-950"
+                />
+                <span>Duvar rengi ve zemin parke stilini de uygula</span>
+              </label>
+            )}
+
+            <button
+              type="button"
+              disabled={batchRunning || refining || visibleSelectedCount === 0}
+              onClick={handleRebuildSelectedInstant}
+              className="w-full py-2.5 bg-stone-950 hover:bg-stone-800 disabled:opacity-45 text-white text-[11px] font-bold flex items-center justify-center gap-1.5 transition"
+            >
+              {batchRunning || refining ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Layers className="w-3.5 h-3.5" />
+              )}
+              <span>
+                {refining
+                  ? 'Seçili Parçalar Hizalanıyor...'
+                  : `Seçili ${visibleSelectedCount}/${visibleDetected.length} Parçayı ${getTargetRoomRect().name} İçine Ekle`}
+              </span>
+            </button>
           </div>
 
           {/* Filter Strip when 2+ Pinterest photos are loaded sequentially */}
@@ -3313,16 +3503,6 @@ export const PinterestAIPanel: React.FC<Props> = ({
             </div>
           )}
 
-          <button
-            type="button"
-            disabled={batchRunning || visibleSelectedCount === 0}
-            onClick={handleRebuildSelectedInstant}
-            className="w-full py-2 bg-stone-950 hover:bg-stone-800 disabled:opacity-45 text-white text-[11px] font-semibold flex items-center justify-center gap-1.5 transition"
-          >
-            {batchRunning ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Layers className="w-3.5 h-3.5" />}
-            <span>Seçili {visibleSelectedCount} Parçayı {getTargetRoomRect().name} İçine Kur</span>
-          </button>
-
           <div className="space-y-1.5">
             {visibleDetected.map((item, idx) => {
               const st = jobs[item.id] || { selected: false, status: 'idle' };
@@ -3344,8 +3524,14 @@ export const PinterestAIPanel: React.FC<Props> = ({
                   key={item.id}
                   onMouseEnter={() => setHoveredId(item.id)}
                   onMouseLeave={() => setHoveredId((cur) => (cur === item.id ? null : cur))}
-                  className={`border bg-white transition ${
-                    isHov || isOpen ? 'border-stone-950' : placed ? 'border-stone-300' : 'border-stone-200'
+                  className={`border transition ${
+                    !st.selected
+                      ? 'bg-stone-50/80 border-stone-200 opacity-60 hover:opacity-100'
+                      : isHov || isOpen
+                      ? 'bg-white border-stone-950'
+                      : placed
+                      ? 'bg-white border-stone-300'
+                      : 'bg-white border-stone-300'
                   }`}
                 >
                   {/* Compact 1-Row Summary Header */}

@@ -158,6 +158,18 @@ const VALID_PARAMETRIC_SET = new Set<ParametricFurnitureKind>([
   'bathroom_shelf',
   'laundry_basket',
   'washer',
+  'window_seat_bench',
+  'throw_pillow',
+  'built_in_bookcase',
+  'upper_bookcase',
+  'arched_niche',
+  'storage_basket',
+  'corner_wardrobe',
+  'book_stack',
+  'shoe_bench',
+  'bunk_bed',
+  'crib',
+  'hanging_chair',
   'wall_art',
 ]);
 
@@ -222,11 +234,36 @@ export function resolvePinterestArchetype(item: PinterestDetectedObject): Parame
   if (/yemek.*bank|sedir|dining.*bench|\bbench\b/.test(t)) return 'dining_bench';
   if (/duvar.*apli|\baplik\b|wall.*sconce|\bsconce\b/.test(t)) return 'wall_sconce';
   if (/radyator|kalorifer|petek|radiator/.test(t)) return 'radiator';
+  if (/kemer|oval.*kapi|kemerli.*nis|kemerli.*cerceve|arched.*niche|arched.*alcove|archway.*frame|reading.*nook.*arch/.test(t)) {
+    return 'arched_niche';
+  }
+  if (/kirlent|yastik|minder.*yastik|throw.*pillow|accent.*pillow|decorative.*pillow|\bpillow\b|\bcushion\b/.test(t) && !/koltuk|kanepe|sedir|yatak|baza|bench|sofa|bed/.test(t)) {
+    return 'throw_pillow';
+  }
+  if (/sedir|okuma.*baza|pencere.*otur|minderli.*baza|dolapli.*sedir|window.*seat|reading.*bench|storage.*bench|banquette|built.*in.*bench/.test(t)) {
+    return 'window_seat_bench';
+  }
+  if (/ayakkabilik.*bank|antre.*bank|shoe.*bench/.test(t)) return 'shoe_bench';
+  if (/ust.*kitaplik|kopru.*kitaplik|duvar.*kitaplik|upper.*bookcase|bridge.*bookcase|overhead.*bookcase/.test(t)) {
+    return 'upper_bookcase';
+  }
+  if (/gomme.*kitaplik|boy.*kitaplik|kitapli.*kitaplik|built.*in.*bookcase|floor.*to.*ceiling.*bookcase/.test(t)) {
+    return 'built_in_bookcase';
+  }
+  if (/kitap.*set|kitap.*grubu|kitaplar|book.*stack|stack.*of.*books|hardcover.*books|\bbooks\b/.test(t) && !/kitaplik|bookcase|bookshelf/.test(t)) {
+    return 'book_stack';
+  }
+  if (/kose.*dolap|kose.*gardirop|rayli.*dolap|ahir.*kapi|barn.*door.*closet|corner.*wardrobe|corner.*closet/.test(t)) {
+    return 'corner_wardrobe';
+  }
+  if (/ranza|iki.*katli.*yatak|bunk.*bed/.test(t)) return 'bunk_bed';
+  if (/besik|bebek.*yatak|\bcrib\b|baby.*cot/.test(t)) return 'crib';
+  if (/salincak.*koltuk|hamak.*koltuk|hanging.*chair|egg.*chair|swing.*chair/.test(t)) return 'hanging_chair';
   if (
     /sepet|basket|hasir|rattan|wicker/.test(t) &&
     !/koltuk|sandalye|chair|sofa|sehpa|table|avize|lamba|lamp|puf|tabure|stool|pouf|bitki|agac|cicek|plant|tree/.test(t)
   ) {
-    return 'decorative_vase';
+    return 'storage_basket';
   }
   if (item.parametricKind && VALID_PARAMETRIC_SET.has(item.parametricKind)) {
     return item.parametricKind;
@@ -369,8 +406,8 @@ export function saveGeminiKey(key: string) {
 }
 
 export async function fetchPinterestConfig(): Promise<PinterestServerConfig> {
-  try {
-    const r = await fetch('/api/pinterest3d?action=config');
+  const tryFetch = async (): Promise<PinterestServerConfig | null> => {
+    const r = await fetch('/api/pinterest3d?action=config', { cache: 'no-store' });
     if (r.ok) {
       const d = await r.json();
       if (d && d.ok) {
@@ -385,11 +422,25 @@ export async function fetchPinterestConfig(): Promise<PinterestServerConfig> {
         };
       }
     }
+    return null;
+  };
+  try {
+    const first = await tryFetch();
+    if (first) return first;
+    await new Promise((res) => setTimeout(res, 650));
+    const second = await tryFetch();
+    if (second) return second;
   } catch {
-    /* local vite dev without serverless */
+    try {
+      await new Promise((res) => setTimeout(res, 650));
+      const retry = await tryFetch();
+      if (retry) return retry;
+    } catch {
+      /* fall through to server-optimistic default so transient hiccups never lock users out */
+    }
   }
   return {
-    geminiConfigured: false,
+    geminiConfigured: true,
     runpodConfigured: false,
     visionModel: DIRECT_VISION_MODELS[0],
     imageModel: DIRECT_IMAGE_MODELS[0],

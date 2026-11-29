@@ -214,7 +214,7 @@ async function callGeminiWithFallback(apiKey, models, body, mode = 'vision') {
     const summary = statusMap.join(', ');
     if (had503) {
       throw new Error(
-        `Google Gemini ücretsiz kota sunucuları şu an yoğun (503). Birkaç saniye sonra tekrar deneyin veya API kutusuna ücretsiz Groq (gsk_...) / OpenAI (sk-...) anahtarı girin. [${summary}]`
+        `Yapay zekâ görsel analiz sunucuları şu an yoğun (503). Lütfen birkaç saniye sonra tekrar deneyin.`
       );
     }
     throw new Error(`Gemini Vision başarısız: ${summary || errors[0] || 'Bilinmeyen hata'}`);
@@ -293,7 +293,7 @@ function parseJsonResponse(rawText) {
 }
 
 const VALID_ARCHETYPES =
-  '"sofa" | "l_sofa" | "armchair" | "coffee_table_round" | "coffee_table_rect" | "dining_table" | "dining_chair" | "dining_bench" | "bar_stool" | "desk" | "office_chair" | "vanity_table" | "bed_frame" | "nightstand" | "wardrobe" | "dresser" | "coat_rack" | "bookshelf" | "sideboard" | "console_table" | "tv_baza" | "tv_wall_unit" | "wall_tv" | "wall_shelf" | "linear_fireplace" | "fireplace_marble" | "kitchen_counter" | "kitchen_upper_cabinet" | "kitchen_island" | "kitchen_pantry" | "range_hood" | "built_in_oven" | "dishwasher" | "fridge" | "kitchen_appliance" | "toilet_wc" | "bathroom_vanity" | "sink_faucet" | "shower_cabin" | "shower_set" | "bathtub" | "towel_warmer" | "bathroom_mirror" | "bathroom_shelf" | "laundry_basket" | "washer" | "decorative_vase" | "potted_plant" | "chandelier" | "floor_lamp" | "table_lamp" | "wall_sconce" | "wall_clock" | "radiator" | "rug_custom" | "wall_mirror" | "wall_art" | "ottoman" | "stairs" | "ac_unit"';
+  '"sofa" | "l_sofa" | "armchair" | "coffee_table_round" | "coffee_table_rect" | "dining_table" | "dining_chair" | "dining_bench" | "window_seat_bench" | "shoe_bench" | "bar_stool" | "desk" | "office_chair" | "vanity_table" | "bed_frame" | "bunk_bed" | "crib" | "nightstand" | "wardrobe" | "corner_wardrobe" | "dresser" | "coat_rack" | "bookshelf" | "built_in_bookcase" | "upper_bookcase" | "arched_niche" | "sideboard" | "console_table" | "tv_baza" | "tv_wall_unit" | "wall_tv" | "wall_shelf" | "linear_fireplace" | "fireplace_marble" | "kitchen_counter" | "kitchen_upper_cabinet" | "kitchen_island" | "kitchen_pantry" | "range_hood" | "built_in_oven" | "dishwasher" | "fridge" | "kitchen_appliance" | "toilet_wc" | "bathroom_vanity" | "sink_faucet" | "shower_cabin" | "shower_set" | "bathtub" | "towel_warmer" | "bathroom_mirror" | "bathroom_shelf" | "laundry_basket" | "storage_basket" | "washer" | "decorative_vase" | "book_stack" | "throw_pillow" | "potted_plant" | "chandelier" | "floor_lamp" | "table_lamp" | "wall_sconce" | "wall_clock" | "radiator" | "rug_custom" | "wall_mirror" | "wall_art" | "ottoman" | "hanging_chair" | "stairs" | "ac_unit"';
 
 async function callOpenAICompatibleVision({ endpoint, apiKey, models, prompt, imageDataUrls, label, extraHeaders = {} }) {
   if (!apiKey) throw new Error(`${label} anahtarı eksik.`);
@@ -597,7 +597,7 @@ Return ONLY valid JSON with this exact schema:
 }
 
 RULES (Output ONLY compact valid JSON immediately, NO prose, NO markdown):
-- ${cleanFocus ? 'STRICTLY follow the USER FOCUS & EXCLUSION INSTRUCTION above: return ONLY the requested item(s) (1..12 items) and NEVER include excluded decor/clutter.' : 'Detect 8 to 15 distinct REAL visible items in the room (NEVER invent items that aren\'t there, and DO NOT confuse objects seen ONLY inside a mirror reflection as being on the same wall as the mirror — either skip faint reflection-only clutter or place clearly reflected opposite-wall items on the OPPOSITE wall like "south" or "west"!).'}
+- ${cleanFocus ? 'STRICTLY follow the USER FOCUS & EXCLUSION INSTRUCTION above: return ONLY the requested item(s) (1..12 items) and NEVER include excluded decor/clutter.' : 'EXHAUSTIVE SEPARATE ITEM DETECTION (CRITICAL — THE USER WILL CHOOSE WHICH ITEMS TO KEEP/EXCLUDE IN A CHECKLIST!): Detect EVERY distinct visible furniture piece, built-in unit, architectural niche/arch, seating bench, throw pillow, bookcase, upper bridge bookcase, books, basket, wall sconce, lamp, framed art, plant, and rug (typically 8 to 20 separate items — NEVER merge separate pieces like an arch + bookcase + seat bench + pillows + lamp into one blob! NEVER invent items that aren\'t there, and DO NOT confuse faint mirror reflections with real items!).'}
 - WALL MOTIFS & FEATURE PANELS (CRITICAL — DO NOT MISS!):
   * Carefully inspect EVERY visible wall for decorative wall moldings/frames ("boiserie"), vertical acoustic wood slats ("slats"), marble/travertine slabs ("marble"), textured concrete panels ("concrete"), natural stone ("stone"), or wood cladding!
   * If ONLY PART of a wall has cladding (for example: wood slats on the right 35% of the north TV wall while left 65% is plain white, OR a central concrete/marble slab behind the TV flanked by dark walnut wood panels on left & right), emit exact entries in roomStyle.wallZones with accurate startRatio..endRatio (0.0..1.0)!
@@ -624,20 +624,32 @@ RULES (Output ONLY compact valid JSON immediately, NO prose, NO markdown):
   * GLASS-FRONT VITRINE / PANTRY ("Cam Vitrin / Kiler Dolabı"): ALWAYS "kitchen_pantry"!
   * COFFEE MAKERS, KETTLES, TOASTERS, MICROWAVES: ALWAYS "kitchen_appliance" (NEVER "decorative_vase"!), widthCm=20..35, heightCm=22..38, anchorToId="<kitchen_counter id>", relation="on_top_of"!
   * BATHROOM ITEMS (USE EVERY EXACT FIXTURE!): "toilet_wc" (klozet), "bathroom_vanity" (lavabo dolabı), "sink_faucet" (tezgah üstü çanak lavabo & batarya), "shower_cabin" (cam duşakabin), "shower_set" (duş başlığı / yağmur duş seti & duvar bataryası, mountMode="wall", elevationCm=95), "bathtub" (küvet, 165×78×58 cm), "towel_warmer" (havlupan, mountMode="wall", elevationCm=85), "bathroom_mirror" (LED'li yuvarlak/kapsül banyo aynası, mountMode="wall", elevationCm=115), "bathroom_shelf" (banyo boy dolabı / havlu rafı), "laundry_basket" (çamaşır sepeti), "washer" (çamaşır makinesi)!
-  * UNIVERSAL ROOM FIXTURES:
+  * UNIVERSAL ROOM, ALCOVE, BUILT-IN & SPECIALTY FIXTURES (NEVER SUBSTITUTE WRONG FURNITURE!):
+    - BUILT-IN READING NOOK / WINDOW-SEAT STORAGE BENCH ("Kapaklı Sedir / Minderli Okuma Bazası"): ALWAYS "window_seat_bench" (NEVER "sofa" or "bed_frame"!), with primaryColorHex=EXACT CABINET BASE COLOR (e.g. #1e3148 navy blue!), accentColorHex=EXACT TOP CUSHION COLOR (e.g. #d6c8b6 beige!), widthCm=140..220, depthCm=65..85, heightCm=75..95, elevationCm=0!
+    - DECORATIVE THROW PILLOWS / CUSHIONS ("Dekoratif Yastık / Kırlent"): ALWAYS emit distinct "throw_pillow" items sitting on a window_seat_bench, sofa, or bed (widthCm=42..52, depthCm=16..22, heightCm=42..52, anchorToId="<parent bench/sofa/bed id>", relation="on_top_of", elevationCm=48..55, primaryColorHex=EXACT PILLOW COLOR, accentColorHex=STRIPE/PATTERN COLOR)!
+    - FLOOR-TO-CEILING BUILT-IN BOOKCASE WITH BOOKS ("Gömme Kitaplık (Kitaplı)"): ALWAYS "built_in_bookcase", mountMode="wall", elevationCm=0, heightCm=220..275, primaryColorHex=EXACT CABINET WOOD/PAINT COLOR!
+    - OVERHEAD UPPER BRIDGE BOOKCASE ABOVE BENCH/BED ("Üst Köprü Kitaplık (Kitaplı)"): ALWAYS "upper_bookcase", mountMode="wall", elevationCm=165..195, heightCm=65..95, depthCm=30..38, primaryColorHex=EXACT CABINET COLOR!
+    - ARCHED / OVAL ARCHITECTURAL NICHE OR ALCOVE FRAME ("Kemerli Niş / Oval Kemer Çerçevesi"): ALWAYS detect as its own separate selectable item "arched_niche", mountMode="wall", elevationCm=0, heightCm=245..280, primaryColorHex=EXACT ARCH TRIM COLOR (so the user can easily choose to include OR exclude the arch!).
+    - BOOK SETS / HARDCOVER BOOKS ("Kitap Grubu / Kitaplar"): when detected separately on shelves/cubbies/tables, use "book_stack" (widthCm=32..55, depthCm=20..26, heightCm=22..30, relation="inside_shelf" or "on_top_of")!
+    - CORNER / SLIDING BARN-DOOR WARDROBE ("Köşe Dolap / Raylı Gardırop"): ALWAYS "corner_wardrobe" (NEVER generic "wardrobe" if it has barn-door iron tracks or a corner L-shaped opening!), primaryColorHex=EXACT DOOR/FRAME COLOR (e.g. #cf7c89 dusty rose!), accentColorHex=EXACT TRACK/HARDWARE COLOR (e.g. #202022 matte black)!
+    - WOVEN RATTAN / SEAGRASS STORAGE BASKET ("Hasır Depolama Sepeti"): ALWAYS "storage_basket" (NEVER "decorative_vase" or "ottoman"!) with widthCm=32..48, depthCm=28..42, heightCm=26..42!
+    - ENTRYWAY SHOE BENCH ("Ayakkabılıklı Antre Bankı"): ALWAYS "shoe_bench"!
+    - BUNK BED ("Ranza"): ALWAYS "bunk_bed"!
+    - BABY CRIB ("Bebek Beşiği"): ALWAYS "crib"!
+    - HANGING EGG / SWING CHAIR ("Salıncak Koltuk"): ALWAYS "hanging_chair"!
     - WALL CLOCK ("Duvar Saati"): ALWAYS "wall_clock", mountMode="wall", depthCm=5, elevationCm=145..175 (NEVER "wall_mirror"!)
-    - WALL SCONCE ("Duvar Apliği"): ALWAYS "wall_sconce", mountMode="wall", elevationCm=150..185!
+    - WALL SCONCE ("Duvar Apliği"): ALWAYS "wall_sconce", mountMode="wall", elevationCm=135..180!
     - RADIATOR ("Radyatör / Kalorifer Peteği"): ALWAYS "radiator", mountMode="wall", elevationCm=12..18!
     - L-SHAPED / CORNER SECTIONAL SOFA ("Köşe / L-Koltuk"): ALWAYS "l_sofa"!
     - CHEST OF DRAWERS ("Şifonyer"): ALWAYS "dresser"!
     - ENTRYWAY COAT RACK / HALL TREE ("Vestiyer / Portmanto"): ALWAYS "coat_rack"!
-    - DINING / ENTRY BENCH ("Yemek Bankı / Sedir"): ALWAYS "dining_bench"!
+    - DINING / ENTRY BENCH ("Yemek Bankı"): ALWAYS "dining_bench"!
     - SINGLE GLASS GLOBE / BAR PENDANTS ("Cam Küre Sarkıt"): use "chandelier", widthCm=26..36, depthCm=26..36, heightCm=90..130, nameTr including "Cam Küre Sarkıt"!
 - TABLETOP FLOWERS, VASES, BASKETS, WINDOWSILLS & ELEVATED DETAILS (UNIVERSAL FOR EVERY PHOTO!):
   * Small flowers, vases, candle trays, bowls sitting ON TOP of a TV baza, coffee table, console, or dining table: use parametricKind="decorative_vase" (compact widthCm 18..38, heightCm 18..42), anchorToId="<parent id>", relation="on_top_of"!
   * Small table lamps sitting on a TV baza or nightstand: parametricKind="table_lamp", anchorToId="<parent id>", relation="on_top_of"!
   * WINDOWSILL ITEMS (CRITICAL!): If ANY small potted plant, vase, candle, lamp, book, or frame sits ON A WINDOWSILL / WINDOW LEDGE, you MUST set relation="on_windowsill", suggestedWall=<the window's wall>, elevationCm=<roomStyle.windowSillHeightCm, e.g. 85..100>, and compact dimensions (widthCm 18..38, heightCm 22..55)! NEVER set elevationCm=0 for an item sitting up on a windowsill, radiator cover, mantel, or wall ledge!
-  * WOVEN / RATTAN / WICKER FLOOR BASKETS ("Hasır Sepet", "Rattan Sepet", "Wicker Basket"): ALWAYS use parametricKind="decorative_vase" (NEVER "ottoman" and NEVER "potted_plant"!) with elevationCm=0, relation="none"!
+  * WOVEN / RATTAN / WICKER STORAGE BASKETS ("Hasır Sepet", "Rattan Sepet", "Wicker Basket"): ALWAYS use parametricKind="storage_basket" (NEVER "ottoman", NEVER "decorative_vase", and NEVER "potted_plant"!) with elevationCm=0 (or shelf height if inside a cubby)!
   * FLOOR-LEANING FRAMES / MIRRORS resting on the floor against a wall: set relation="leaning_on_wall", elevationCm=0!
   * ONLY tall floor-standing trees/palms in corners (heightCm 75..180, elevationCm=0) should use floor-standing parametricKind="potted_plant"!
 - SAME-WALL ADJACENCY (CRITICAL!): If multiple items appear side-by-side on the SAME primary photographed wall (for example: full-length mirror on left + framed board directly above mirror + hanging ivy/art on right + bed pushed against that wall), they MUST ALL share the EXACT SAME suggestedWall ("north") with matching left-to-right relativeX (-0.75 left -> +0.75 right)!
