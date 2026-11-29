@@ -258,13 +258,298 @@ export interface SolverWindowSpec {
   hasSill?: boolean;
 }
 
+export interface SolverDoorSpec {
+  wall: WallId;
+  /** Center position along the wall in meters relative to target room center (X for north/south, Z for east/west) */
+  centerAlongM: number;
+  widthM: number;
+  heightM: number;
+  isPassage?: boolean;
+}
+
+const WALL_CW: WallId[] = ['north', 'east', 'south', 'west'];
+
+function rotateWallCW(w: WallId, q: number): WallId {
+  const idx = WALL_CW.indexOf(w);
+  if (idx < 0) return w;
+  return WALL_CW[(idx + ((q % 4) + 4)) % 4];
+}
+
+function oppWall(w: WallId): WallId {
+  return w === 'north' ? 'south' : w === 'south' ? 'north' : w === 'east' ? 'west' : 'east';
+}
+
+/**
+ * Extracts EVERY physical door and multi-room arched/door passage opening on all 4 walls of `targetRoomId`
+ * in exact target-room-local coordinates (matching roomGeometryBuilder.ts 1-to-1!).
+ */
+export function getRoomDoorOpenings(project: ArchRoomProject, targetRoomId: string): SolverDoorSpec[] {
+  const doors: SolverDoorSpec[] = [];
+  const adjList = project.adjacentRooms || [];
+  const allBoxes = [
+    { id: 'main', cx: 0, cz: 0, w: project.widthM, d: project.depthM },
+    ...adjList.map((r) => ({ id: r.id, cx: r.centerXM, cz: r.centerZM, w: r.widthM, d: r.depthM })),
+  ];
+  const targetBox = allBoxes.find((b) => b.id === targetRoomId) || allBoxes[0];
+
+  if (targetRoomId === 'main') {
+    for (const d of project.doors || []) {
+      const wallLen = d.wall === 'north' || d.wall === 'south' ? project.widthM : project.depthM;
+      doors.push({
+        wall: d.wall,
+        centerAlongM: d.offsetCm / 100 - wallLen * 0.5,
+        widthM: Math.max(0.75, d.widthCm / 100),
+        heightM: Math.max(2.0, d.heightCm / 100),
+        isPassage: false,
+      });
+    }
+  }
+
+  for (const child of adjList) {
+    const parentBox = allBoxes.find((b) => b.id === child.parentRoomId) || allBoxes[0];
+    const childBox = allBoxes.find((b) => b.id === child.id);
+    if (!parentBox || !childBox) continue;
+    if (parentBox.id !== targetBox.id && childBox.id !== targetBox.id) continue;
+
+    const pSide = child.attachedSide;
+    const cSide = oppWall(pSide);
+    const isNS = pSide === 'north' || pSide === 'south';
+    const pMin = isNS ? parentBox.cx - parentBox.w * 0.5 : parentBox.cz - parentBox.d * 0.5;
+    const pMax = isNS ? parentBox.cx + parentBox.w * 0.5 : parentBox.cz + parentBox.d * 0.5;
+    const cMin = isNS ? childBox.cx - childBox.w * 0.5 : childBox.cz - childBox.d * 0.5;
+    const cMax = isNS ? childBox.cx + childBox.w * 0.5 : childBox.cz + childBox.d * 0.5;
+    const ovMin = Math.max(pMin, cMin);
+    const ovMax = Math.min(pMax, cMax);
+    const ovLen = ovMax - ovMin;
+    if (ovLen < 0.72) continue;
+
+    const requestedW = Math.max(0.75, (child.passageWidthCm || 95) / 100);
+    const pW =
+      child.passageStyle === 'open_wide'
+        ? Math.max(1.2, Math.min(ovLen - 0.2, Math.max(requestedW, ovLen * 0.72)))
+        : Math.max(0.75, Math.min(ovLen - 0.18, requestedW));
+    const pH =
+      child.passageStyle === 'open_wide'
+        ? Math.max(2.15, project.ceilingM - 0.22)
+        : Math.min(2.14, project.ceilingM - 0.12);
+    const worldCenter = (ovMin + ovMax) * 0.5;
+
+    if (parentBox.id === targetBox.id) {
+      doors.push({
+        wall: pSide,
+        centerAlongM: worldCenter - (isNS ? parentBox.cx : parentBox.cz),
+        widthM: pW,
+        heightM: pH,
+        isPassage: true,
+      });
+    } else if (childBox.id === targetBox.id) {
+      doors.push({
+        wall: cSide,
+        centerAlongM: worldCenter - (isNS ? childBox.cx : childBox.cz),
+        widthM: pW,
+        heightM: pH,
+        isPassage: true,
+      });
+    }
+  }
+  return doors;
+}
+
+/** Returns walls of `targetRoomId` that face the exterior (NOT shared with any neighboring room). */
+export function getRoomExteriorWalls(project: ArchRoomProject, targetRoomId: string): Set<WallId> {
+  const T = 0.14;
+  const adjList = project.adjacentRooms || [];
+  const allBoxes = [
+    { id: 'main', cx: 0, cz: 0, w: project.widthM, d: project.depthM },
+    ...adjList.map((r) => ({ id: r.id, cx: r.centerXM, cz: r.centerZM, w: r.widthM, d: r.depthM })),
+  ];
+  const me = allBoxes.find((b) => b.id === targetRoomId) || allBoxes[0];
+  const ext = new Set<WallId>(['north', 'east', 'south', 'west']);
+  for (const side of ['north', 'east', 'south', 'west'] as WallId[]) {
+    for (const other of allBoxes) {
+      if (other.id === me.id) continue;
+      let gap = 999;
+      let ov = 0;
+      if (side === 'east') {
+        gap = other.cx - other.w * 0.5 - (me.cx + me.w * 0.5);
+        ov = Math.min(me.cz + me.d * 0.5, other.cz + other.d * 0.5) - Math.max(me.cz - me.d * 0.5, other.cz - other.d * 0.5);
+      } else if (side === 'west') {
+        gap = me.cx - me.w * 0.5 - (other.cx + other.w * 0.5);
+        ov = Math.min(me.cz + me.d * 0.5, other.cz + other.d * 0.5) - Math.max(me.cz - me.d * 0.5, other.cz - other.d * 0.5);
+      } else if (side === 'south') {
+        gap = other.cz - other.d * 0.5 - (me.cz + me.d * 0.5);
+        ov = Math.min(me.cx + me.w * 0.5, other.cx + other.w * 0.5) - Math.max(me.cx - me.w * 0.5, other.cx - other.w * 0.5);
+      } else {
+        gap = me.cz - me.d * 0.5 - (other.cz + other.d * 0.5);
+        ov = Math.min(me.cx + me.w * 0.5, other.cx + other.w * 0.5) - Math.max(me.cx - me.w * 0.5, other.cx - other.w * 0.5);
+      }
+      if (Math.abs(gap - T) <= 0.12 && ov >= 0.25) {
+        ext.delete(side);
+        break;
+      }
+    }
+  }
+  return ext;
+}
+
+function rotatePointCW(rx: number, rz: number, q: number): [number, number] {
+  let x = rx;
+  let z = rz;
+  const steps = ((q % 4) + 4) % 4;
+  for (let i = 0; i < steps; i++) {
+    const nx = -z;
+    const nz = x;
+    x = nx;
+    z = nz;
+  }
+  return [x, z];
+}
+
+function rotateFacingCW(deg: number, q: number): number {
+  const steps = ((q % 4) + 4) % 4;
+  const raw = (deg || 0) - steps * 90;
+  return ((((raw + 180) % 360) + 360) % 360) - 180;
+}
+
+/**
+ * Automatically chooses the best 90° room orientation (0°, 90°, 180°, 270°) for an incoming Pinterest layout
+ * so kitchens, wardrobes, sofas, and beds land on SOLID DOOR-FREE WALLS instead of blocking multi-room
+ * arches or doorways! Preserves exact L-shaped corners, parent-child offsets, and relative geometry.
+ */
+export function orientPinterestLayoutForRoom<T extends PinterestDetectedObject>(
+  items: T[],
+  style: PinterestRoomStyle | null,
+  roomRect: { w: number; d: number; isMain: boolean },
+  doorOpenings: SolverDoorSpec[],
+  exteriorWalls: Set<WallId>,
+  preferredBackWall?: WallId
+): { items: T[]; style: PinterestRoomStyle | null; quarterTurns: number } {
+  if (doorOpenings.length === 0 || items.length === 0) {
+    return { items, style, quarterTurns: 0 };
+  }
+
+  const doorsByWall: Record<WallId, SolverDoorSpec[]> = { north: [], east: [], south: [], west: [] };
+  for (const d of doorOpenings) doorsByWall[d.wall].push(d);
+
+  let bestQ = 0;
+  let bestScore = -Infinity;
+
+  for (let q = 0; q < 4; q++) {
+    let score = 0;
+    let totalDoorOverlapM = 0;
+
+    for (const item of items) {
+      const k = resolvePinterestArchetype(item);
+      if (k === 'rug_custom' || k === 'chandelier' || item.mountMode === 'rug' || item.mountMode === 'ceiling') {
+        continue;
+      }
+      if (!item.suggestedWall || item.suggestedWall === 'center') continue;
+      const rw = rotateWallCW(item.suggestedWall, q);
+      const wallLen = rw === 'north' || rw === 'south' ? roomRect.w : roomRect.d;
+      const [rx, rz] = rotatePointCW(item.relativeX || 0, item.relativeZ || 0, q);
+      const along = (rw === 'north' || rw === 'south' ? rx : rz) * (wallLen * 0.44);
+      const itemW = Math.min(wallLen - 0.12, Math.max(0.25, (Number(item.widthCm) || 90) / 100));
+      const a0 = along - itemW * 0.5;
+      const a1 = along + itemW * 0.5;
+      const wallDoors = doorsByWall[rw];
+
+      if (wallDoors.length === 0) {
+        if (itemW >= 1.1) score += 200;
+        else score += 60;
+      } else {
+        if (itemW >= 1.45) score -= 320;
+        for (const d of wallDoors) {
+          const d0 = d.centerAlongM - d.widthM * 0.5 - 0.14;
+          const d1 = d.centerAlongM + d.widthM * 0.5 + 0.14;
+          const ov = Math.min(a1, d1) - Math.max(a0, d0);
+          if (ov > 0) {
+            totalDoorOverlapM += ov;
+            score -= 1500 * (ov + 0.35);
+          }
+        }
+      }
+
+      // Bonus if photo's primary 'north' focal furniture lands cleanly on the room's solid back wall opposite entry!
+      if (preferredBackWall && item.suggestedWall === 'north' && rw === preferredBackWall && wallDoors.length === 0) {
+        score += 140;
+      }
+    }
+
+    // Prefer putting detected windows on exterior walls (not shared interior partition walls!)
+    const winWalls = style?.windowWalls?.length
+      ? style.windowWalls
+      : style?.hasVisibleWindow && style.primaryWindowWall
+      ? [style.primaryWindowWall]
+      : [];
+    for (const ww of winWalls) {
+      const rw = rotateWallCW(ww, q);
+      if (exteriorWalls.has(rw)) score += 120;
+      else score -= 220;
+    }
+
+    // Keep original 0° orientation when there are ZERO doorway conflicts
+    if (q === 0 && totalDoorOverlapM === 0) {
+      score += 85;
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestQ = q;
+    }
+  }
+
+  if (bestQ === 0) {
+    return { items, style, quarterTurns: 0 };
+  }
+
+  const rotatedItems = items.map((it) => {
+    const [rx, rz] = rotatePointCW(it.relativeX || 0, it.relativeZ || 0, bestQ);
+    const rw =
+      it.suggestedWall && it.suggestedWall !== 'center'
+        ? rotateWallCW(it.suggestedWall, bestQ)
+        : it.suggestedWall;
+    return {
+      ...it,
+      suggestedWall: rw,
+      relativeX: Number(rx.toFixed(3)),
+      relativeZ: Number(rz.toFixed(3)),
+      facingDeg: rotateFacingCW(it.facingDeg || 0, bestQ),
+    };
+  });
+
+  let rotatedStyle = style;
+  if (style) {
+    const nextPerWall: PinterestRoomStyle['perWallFinishes'] = style.perWallFinishes ? {} : undefined;
+    if (style.perWallFinishes && nextPerWall) {
+      for (const [w, fin] of Object.entries(style.perWallFinishes)) {
+        if (fin && (w === 'north' || w === 'south' || w === 'east' || w === 'west')) {
+          nextPerWall[rotateWallCW(w, bestQ)] = fin;
+        }
+      }
+    }
+    rotatedStyle = {
+      ...style,
+      accentWall: style.accentWall ? rotateWallCW(style.accentWall, bestQ) : style.accentWall,
+      primaryWindowWall: style.primaryWindowWall ? rotateWallCW(style.primaryWindowWall, bestQ) : style.primaryWindowWall,
+      windowWalls: style.windowWalls ? style.windowWalls.map((w) => rotateWallCW(w, bestQ)) : style.windowWalls,
+      perWallFinishes: nextPerWall,
+      wallZones: style.wallZones
+        ? style.wallZones.map((z) => ({ ...z, wall: rotateWallCW(z.wall, bestQ) }))
+        : style.wallZones,
+    };
+  }
+
+  return { items: rotatedItems, style: rotatedStyle, quarterTurns: bestQ };
+}
+
 export function applyArchitecturalRelationships(
   objects: ArchPlacedObject[],
   sourceItems: Map<string, PinterestDetectedObject>,
   project: Pick<ArchRoomProject, 'widthM' | 'depthM' | 'ceilingM'>,
   effectiveCeilingM: number,
   mezBounds: MezzanineBounds | null,
-  windows: SolverWindowSpec[] = []
+  windows: SolverWindowSpec[] = [],
+  doors: SolverDoorSpec[] = []
 ): ArchPlacedObject[] {
   const result = objects.map((o) => ({ ...o }));
   const byPinId = new Map<string, ArchPlacedObject>();
@@ -948,7 +1233,149 @@ export function applyArchitecturalRelationships(
     }
   }
 
-  // 7) Final safety pass: ensure NO wall-anchored item protrudes outside room bounds
+  // 7) HARD DOORWAY & ARCHED-PASSAGE CLEARANCE ENFORCER (universal for single & multi-room layouts!):
+  //    Guarantees NO counter, cabinet, wardrobe, sofa, or bed can EVER sit in front of or block ANY doorway/arch!
+  if (doors.length > 0) {
+    const hw = project.widthM * 0.5;
+    const hd = project.depthM * 0.5;
+    const wallSpan = (w: WallId) => (w === 'north' || w === 'south' ? project.widthM : project.depthM);
+    const doorsOnWall = (w: WallId) => doors.filter((d) => d.wall === w);
+
+    const overlapsDoorOnWall = (w: WallId, along: number, halfSpan: number, margin = 0.12) => {
+      const a0 = along - halfSpan;
+      const a1 = along + halfSpan;
+      return doorsOnWall(w).some((d) => {
+        const d0 = d.centerAlongM - d.widthM * 0.5 - margin;
+        const d1 = d.centerAlongM + d.widthM * 0.5 + margin;
+        return Math.min(a1, d1) > Math.max(a0, d0);
+      });
+    };
+
+    // Find widest free interval [segL, segR] along wall `w` that stays clear of all doors on `w`
+    const findFreeWallSegments = (w: WallId, margin = 0.12): Array<[number, number]> => {
+      const halfL = wallSpan(w) * 0.5 - 0.05;
+      const blocks = doorsOnWall(w)
+        .map((d): [number, number] => [d.centerAlongM - d.widthM * 0.5 - margin, d.centerAlongM + d.widthM * 0.5 + margin])
+        .sort((a, b) => a[0] - b[0]);
+      const segs: Array<[number, number]> = [];
+      let cur = -halfL;
+      for (const [b0, b1] of blocks) {
+        if (b0 > cur + 0.15) segs.push([cur, Math.min(halfL, b0)]);
+        cur = Math.max(cur, b1);
+      }
+      if (halfL > cur + 0.15) segs.push([cur, halfL]);
+      return segs;
+    };
+
+    const moveParentAndLockedChildren = (
+      parent: ArchPlacedObject,
+      newX: number,
+      newZ: number,
+      newRot: number,
+      newWall?: WallId
+    ) => {
+      const oldX = parent.x;
+      const oldZ = parent.z;
+      const oldRot = parent.rot;
+      const dRot = newRot - oldRot;
+      const cosR = Math.cos(dRot);
+      const sinR = Math.sin(dRot);
+      parent.x = Number(newX.toFixed(3));
+      parent.z = Number(newZ.toFixed(3));
+      parent.rot = newRot;
+      if (newWall) parent.attachedWall = newWall;
+      for (const ch of result) {
+        if (ch.lockedParentId !== parent.id) continue;
+        const lx = ch.x - oldX;
+        const lz = ch.z - oldZ;
+        // Three.js Y-rotation maps (lx, lz) -> (lx*cos + lz*sin, -lx*sin + lz*cos)
+        ch.x = Number((parent.x + lx * cosR + lz * sinR).toFixed(3));
+        ch.z = Number((parent.z - lx * sinR + lz * cosR).toFixed(3));
+        ch.rot = ch.rot + dRot;
+        if (newWall && ch.mountMode === 'wall') ch.attachedWall = newWall;
+      }
+    };
+
+    for (const obj of result) {
+      if (obj.parametricKind === 'rug_custom' || obj.parametricKind === 'chandelier') continue;
+      if (obj.mountMode === 'rug' || obj.mountMode === 'ceiling') continue;
+      if (obj.lockedParentId) continue; // moves cleanly with its parent
+      if ((obj.floorLevel || 0) === 1) continue;
+
+      for (const door of doors) {
+        if (obj.y >= door.heightM + 0.05) continue;
+        const isNS = door.wall === 'north' || door.wall === 'south';
+        const halfX = Math.abs(Math.cos(obj.rot)) * (obj.widthM * 0.5) + Math.abs(Math.sin(obj.rot)) * (obj.depthM * 0.5);
+        const halfZ = Math.abs(Math.sin(obj.rot)) * (obj.widthM * 0.5) + Math.abs(Math.cos(obj.rot)) * (obj.depthM * 0.5);
+        const distToWall =
+          door.wall === 'north'
+            ? obj.z - halfZ - -hd
+            : door.wall === 'south'
+            ? hd - (obj.z + halfZ)
+            : door.wall === 'west'
+            ? obj.x - halfX - -hw
+            : hw - (obj.x + halfX);
+        if (distToWall > 0.85) continue;
+
+        const along = isNS ? obj.x : obj.z;
+        const halfAlong = isNS ? halfX : halfZ;
+        if (!overlapsDoorOnWall(door.wall, along, halfAlong, 0.10)) continue;
+
+        // 7a) Try sliding cleanly onto a free solid segment beside the doorway on the SAME wall
+        const sameSegs = findFreeWallSegments(door.wall, 0.12)
+          .filter(([s0, s1]) => s1 - s0 >= obj.widthM + 0.06)
+          .sort((a, b) => {
+            const ca = (a[0] + a[1]) * 0.5;
+            const cb = (b[0] + b[1]) * 0.5;
+            return Math.abs(ca - along) - Math.abs(cb - along);
+          });
+        if (sameSegs.length > 0) {
+          const [s0, s1] = sameSegs[0];
+          const clampedAlong = Math.max(s0 + obj.widthM * 0.5 + 0.02, Math.min(s1 - obj.widthM * 0.5 - 0.02, along));
+          const { rot } = wallForwardVector(door.wall);
+          const inset = obj.depthM * 0.5 + 0.025;
+          const nx =
+            door.wall === 'west' ? -hw + inset : door.wall === 'east' ? hw - inset : clampedAlong;
+          const nz =
+            door.wall === 'north' ? -hd + inset : door.wall === 'south' ? hd - inset : clampedAlong;
+          moveParentAndLockedChildren(obj, nx, nz, rot, door.wall);
+          break;
+        }
+
+        // 7b) Object doesn't fit beside the doorway -> relocate flush to the best door-free solid wall!
+        const candidateWalls: WallId[] = (['south', 'east', 'west', 'north'] as WallId[])
+          .filter((w) => w !== door.wall)
+          .sort((a, b) => {
+            const da = doorsOnWall(a).length;
+            const db = doorsOnWall(b).length;
+            if (da !== db) return da - db; // 100% door-free walls ALWAYS first!
+            return wallSpan(b) - wallSpan(a);
+          });
+
+        for (const cw of candidateWalls) {
+          const segs = findFreeWallSegments(cw, 0.12).sort((a, b) => b[1] - b[0] - (a[1] - a[0]));
+          if (segs.length === 0) continue;
+          const [s0, s1] = segs[0];
+          const segLen = s1 - s0;
+          if (segLen < 0.55) continue;
+          if (obj.widthM > segLen - 0.04) {
+            obj.widthM = Number(Math.max(0.5, segLen - 0.06).toFixed(2));
+            obj.dimensionsCm = `${Math.round(obj.widthM * 100)} × ${Math.round(obj.depthM * 100)} × ${Math.round(obj.heightM * 100)} cm`;
+          }
+          const mid = (s0 + s1) * 0.5;
+          const { rot } = wallForwardVector(cw);
+          const inset = obj.depthM * 0.5 + 0.025;
+          const nx = cw === 'west' ? -hw + inset : cw === 'east' ? hw - inset : mid;
+          const nz = cw === 'north' ? -hd + inset : cw === 'south' ? hd - inset : mid;
+          moveParentAndLockedChildren(obj, nx, nz, rot, cw);
+          break;
+        }
+        break;
+      }
+    }
+  }
+
+  // 8) Final safety pass: ensure NO wall-anchored item protrudes outside room bounds
   for (const obj of result) {
     if (obj.mountMode === 'wall' && obj.attachedWall) {
       const { rot } = wallForwardVector(obj.attachedWall);

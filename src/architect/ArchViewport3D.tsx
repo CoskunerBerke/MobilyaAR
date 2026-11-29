@@ -514,8 +514,25 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
           eng.camera.near = 0.08;
           eng.camera.far = Math.max(90, maxSpan * 12);
           eng.camera.updateProjectionMatrix();
-          eng.camera.position.set(cx + rw * 0.36, eyeY, cz + rd * 0.40);
-          eng.controls.target.set(cx - rw * 0.06, p.ceilingM * 0.40, cz - rd * 0.28);
+          // Inside an adjacent room, stand near the entry doorway looking INWARD toward the furnished solid back wall (`adj.attachedSide`)!
+          if (adj) {
+            if (adj.attachedSide === 'south') {
+              eng.camera.position.set(cx + rw * 0.24, eyeY, cz - rd * 0.36);
+              eng.controls.target.set(cx - rw * 0.04, p.ceilingM * 0.38, cz + rd * 0.28);
+            } else if (adj.attachedSide === 'east') {
+              eng.camera.position.set(cx - rw * 0.36, eyeY, cz + rd * 0.24);
+              eng.controls.target.set(cx + rw * 0.28, p.ceilingM * 0.38, cz - rd * 0.04);
+            } else if (adj.attachedSide === 'west') {
+              eng.camera.position.set(cx + rw * 0.36, eyeY, cz + rd * 0.24);
+              eng.controls.target.set(cx - rw * 0.28, p.ceilingM * 0.38, cz - rd * 0.04);
+            } else {
+              eng.camera.position.set(cx + rw * 0.34, eyeY, cz + rd * 0.38);
+              eng.controls.target.set(cx - rw * 0.05, p.ceilingM * 0.38, cz - rd * 0.28);
+            }
+          } else {
+            eng.camera.position.set(cx + rw * 0.36, eyeY, cz + rd * 0.40);
+            eng.controls.target.set(cx - rw * 0.06, p.ceilingM * 0.40, cz - rd * 0.28);
+          }
         } else if (hasMultiRooms) {
           // Elevated corner view INSIDE the room's footprint so adjacent room walls (e.g. Banyo/WC) NEVER block the lens!
           eng.camera.fov = 52;

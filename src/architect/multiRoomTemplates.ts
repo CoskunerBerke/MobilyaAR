@@ -196,7 +196,31 @@ function makeStarterFixturesForRoom(room: ArchAdjacentRoom, idPrefix: string): A
   }
 
   if (room.roomKind === 'kitchen') {
-    const cw = Math.min(2.4, Math.max(1.6, room.widthM - 1.1));
+    // ALWAYS place kitchen counter + upper cabinet + fridge along `backSide` (the solid wall OPPOSITE the entry doorway!)
+    const isNS = backSide === 'north' || backSide === 'south';
+    const wallLen = isNS ? room.widthM : room.depthM;
+    const cw = Math.min(2.4, Math.max(1.5, wallLen - 1.05));
+    const kRot =
+      backSide === 'north' ? 0 : backSide === 'south' ? Math.PI : backSide === 'west' ? Math.PI / 2 : -Math.PI / 2;
+    const rx = Math.cos(kRot);
+    const rz = -Math.sin(kRot);
+    const fx = Math.sin(kRot);
+    const fz = Math.cos(kRot);
+    const wallCenterX = backSide === 'west' ? cx - hw : backSide === 'east' ? cx + hw : cx;
+    const wallCenterZ = backSide === 'north' ? cz - hd : backSide === 'south' ? cz + hd : cz;
+    const placeAlongBack = (lat: number, depthOff: number) => ({
+      x: Number((wallCenterX + rx * lat + fx * depthOff).toFixed(3)),
+      z: Number((wallCenterZ + rz * lat + fz * depthOff).toFixed(3)),
+    });
+    const counterLat = -0.38;
+    const fridgeLat = wallLen * 0.5 - 0.42;
+    const cPos = placeAlongBack(counterLat, 0.35);
+    const uPos = placeAlongBack(counterLat, 0.2);
+    const fPos = placeAlongBack(fridgeLat, 0.38);
+    const tPos = {
+      x: Number((cx - fx * 0.25).toFixed(3)),
+      z: Number((cz - fz * 0.25).toFixed(3)),
+    };
     items.push(
       {
         id: `${idPrefix}-counter`,
@@ -208,10 +232,11 @@ function makeStarterFixturesForRoom(room: ArchAdjacentRoom, idPrefix: string): A
         parametricAccentHex: '#3f4247',
         countertopSurface: 'marble',
         materialBrandLabel: 'Kastamonu F024 · Apollon Beyaz Mermer',
-        x: cx - 0.35,
+        attachedWall: backSide,
+        x: cPos.x,
         y: 0,
-        z: cz - hd + 0.35,
-        rot: 0,
+        z: cPos.z,
+        rot: kRot,
         widthM: cw,
         depthM: 0.65,
         heightM: 0.9,
@@ -226,10 +251,11 @@ function makeStarterFixturesForRoom(room: ArchAdjacentRoom, idPrefix: string): A
         parametricKind: 'kitchen_upper_cabinet',
         parametricColorHex: '#f3f1eb',
         parametricAccentHex: '#262628',
-        x: cx - 0.35,
+        attachedWall: backSide,
+        x: uPos.x,
         y: 1.48,
-        z: cz - hd + 0.2,
-        rot: 0,
+        z: uPos.z,
+        rot: kRot,
         widthM: cw,
         depthM: 0.36,
         heightM: 0.72,
@@ -244,10 +270,11 @@ function makeStarterFixturesForRoom(room: ArchAdjacentRoom, idPrefix: string): A
         parametricKind: 'fridge',
         parametricColorHex: '#c6c9ce',
         parametricAccentHex: '#2b2d31',
-        x: cx + hw - 0.42,
+        attachedWall: backSide,
+        x: fPos.x,
         y: 0,
-        z: cz - hd + 0.38,
-        rot: 0,
+        z: fPos.z,
+        rot: kRot,
         widthM: 0.75,
         depthM: 0.7,
         heightM: 1.92,
@@ -262,10 +289,10 @@ function makeStarterFixturesForRoom(room: ArchAdjacentRoom, idPrefix: string): A
         parametricKind: 'dining_table',
         parametricColorHex: '#b9936a',
         parametricAccentHex: '#252423',
-        x: cx,
+        x: tPos.x,
         y: 0,
-        z: cz + 0.65,
-        rot: 0,
+        z: tPos.z,
+        rot: kRot,
         widthM: Math.min(1.4, room.widthM * 0.55),
         depthM: 0.8,
         heightM: 0.75,

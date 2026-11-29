@@ -46,6 +46,9 @@ import {
 import {
   applyArchitecturalRelationships,
   applyVisualCritiqueFixes,
+  getRoomDoorOpenings,
+  getRoomExteriorWalls,
+  orientPinterestLayoutForRoom,
   resolveMezzaninePlan,
   type SolverWindowSpec,
   type VisualRefineRoomFix,
@@ -918,11 +921,13 @@ export const PinterestAIPanel: React.FC<Props> = ({
         hM = Math.max(0.7, Math.min(headroomM - 0.15, hM));
       }
     } else if (archetype === 'kitchen_upper_cabinet') {
-      wM = Math.max(0.6, Math.min(roomW * 0.86, wM));
+      const spanM = item.suggestedWall === 'west' || item.suggestedWall === 'east' ? roomD : roomW;
+      wM = Math.max(0.6, Math.min(spanM * 0.86, wM));
       dM = Math.max(0.32, Math.min(0.42, dM));
       hM = Math.max(0.6, Math.min(Math.max(0.7, headroomM - 1.44), hM));
     } else if (archetype === 'kitchen_counter') {
-      wM = Math.max(0.85, Math.min(roomW * 0.88, wM));
+      const spanM = item.suggestedWall === 'west' || item.suggestedWall === 'east' ? roomD : roomW;
+      wM = Math.max(0.85, Math.min(spanM * 0.88, wM));
       dM = Math.max(0.55, Math.min(0.68, dM));
       hM = Math.max(0.84, Math.min(0.95, hM));
     } else if (archetype === 'kitchen_island') {
@@ -1314,26 +1319,44 @@ export const PinterestAIPanel: React.FC<Props> = ({
     if (itemsToPlace.length === 0) return;
     const tRoom = getTargetRoomRect();
 
+    // Detect EVERY physical doorway & multi-room arched passage on all 4 walls of the target room,
+    // and automatically orient the incoming Pinterest layout so counters/wardrobes/sofas/beds land on SOLID DOOR-FREE WALLS!
+    const doorOpenings = getRoomDoorOpenings(project, tRoom.id);
+    const exteriorWalls = getRoomExteriorWalls(project, tRoom.id);
+    const adjTargetRoom = !tRoom.isMain
+      ? (project.adjacentRooms || []).find((r) => r.id === tRoom.id)
+      : undefined;
+    const oriented = orientPinterestLayoutForRoom(
+      itemsToPlace,
+      styleToApply,
+      tRoom,
+      doorOpenings,
+      exteriorWalls,
+      adjTargetRoom?.attachedSide
+    );
+    const orientedItems = oriented.items;
+    const orientedStyle = oriented.style;
+
     // Resolve target ceiling & 2nd-floor mezzanine geometry BEFORE laying out objects!
     const effectiveCeilingM =
-      tRoom.isMain && styleToApply?.hasMezzanine
-        ? Math.max(3.85, Math.min(4.8, (styleToApply.suggestedCeilingCm || 410) / 100))
-        : tRoom.isMain && styleToApply?.suggestedCeilingCm && replaceExisting
-        ? Math.max(2.5, Math.min(4.5, styleToApply.suggestedCeilingCm / 100))
+      tRoom.isMain && orientedStyle?.hasMezzanine
+        ? Math.max(3.85, Math.min(4.8, (orientedStyle.suggestedCeilingCm || 410) / 100))
+        : tRoom.isMain && orientedStyle?.suggestedCeilingCm && replaceExisting
+        ? Math.max(2.5, Math.min(4.5, orientedStyle.suggestedCeilingCm / 100))
         : project.ceilingM;
 
     const mezSpec: ArchMezzanine | null =
-      tRoom.isMain && styleToApply?.hasMezzanine
+      tRoom.isMain && orientedStyle?.hasMezzanine
         ? {
             enabled: true,
-            anchorWall: styleToApply.mezzanine?.anchorWall || 'north',
-            heightM: Math.max(1.85, Math.min(effectiveCeilingM - 1.5, (styleToApply.mezzanine?.heightCm || 205) / 100)),
-            depthM: Math.max(1.6, Math.min(project.depthM * 0.65, (styleToApply.mezzanine?.depthRatio || 0.52) * project.depthM)),
-            widthRatio: Math.max(0.55, Math.min(1.0, styleToApply.mezzanine?.widthRatio || 0.78)),
-            stairGapSide: styleToApply.mezzanine?.stairGapSide || 'west',
+            anchorWall: orientedStyle.mezzanine?.anchorWall || 'north',
+            heightM: Math.max(1.85, Math.min(effectiveCeilingM - 1.5, (orientedStyle.mezzanine?.heightCm || 205) / 100)),
+            depthM: Math.max(1.6, Math.min(project.depthM * 0.65, (orientedStyle.mezzanine?.depthRatio || 0.52) * project.depthM)),
+            widthRatio: Math.max(0.55, Math.min(1.0, orientedStyle.mezzanine?.widthRatio || 0.78)),
+            stairGapSide: orientedStyle.mezzanine?.stairGapSide || 'west',
             thicknessM: 0.16,
-            deckColorHex: styleToApply.mezzanine?.deckColorHex || styleToApply.floorTintHex || '#c9b092',
-            railingStyle: styleToApply.mezzanine?.railingStyle || 'none',
+            deckColorHex: orientedStyle.mezzanine?.deckColorHex || orientedStyle.floorTintHex || '#c9b092',
+            railingStyle: orientedStyle.mezzanine?.railingStyle || 'none',
             underLed: true,
           }
         : tRoom.isMain && project.mezzanine?.enabled && !replaceExisting
@@ -1357,7 +1380,7 @@ export const PinterestAIPanel: React.FC<Props> = ({
       if (k === 'bed_frame' || k === 'sofa' || k === 'dining_table' || k === 'desk') return 3;
       return 4;
     };
-    const ordered = [...itemsToPlace].sort((a, b) => priority(a) - priority(b));
+    const ordered = [...orientedItems].sort((a, b) => priority(a) - priority(b));
 
     // Only consider existing floor objects inside THIS target room (in target-room local coordinates!)
     const occupiedGround: OBB2D[] = replaceExisting
@@ -1376,10 +1399,19 @@ export const PinterestAIPanel: React.FC<Props> = ({
 
     const wallCursorsGround: Record<WallId, WallSlot[]> = { north: [], east: [], south: [], west: [] };
     const wallCursorsUpper: Record<WallId, WallSlot[]> = { north: [], east: [], south: [], west: [] };
-    if (tRoom.isMain && styleToApply?.hasVisibleWindow && styleToApply.primaryWindowWall) {
-      const ww = styleToApply.primaryWindowWall;
+    // Pre-reserve EVERY doorway & arched passage opening as an impassable wall slot so NO item is placed across a door!
+    for (const d of doorOpenings) {
+      wallCursorsGround[d.wall].push({
+        along: d.centerAlongM,
+        halfW: d.widthM * 0.5 + 0.14,
+        y0: 0,
+        y1: Math.min(effectiveCeilingM, d.heightM + 0.15),
+      });
+    }
+    if (tRoom.isMain && orientedStyle?.hasVisibleWindow && orientedStyle.primaryWindowWall) {
+      const ww = orientedStyle.primaryWindowWall;
       const winSpan = ww === 'north' || ww === 'south' ? tRoom.w : tRoom.d;
-      const winAlong = styleToApply.hasMezzanine ? -winSpan * 0.18 : 0;
+      const winAlong = orientedStyle.hasMezzanine ? -winSpan * 0.18 : 0;
       wallCursorsGround[ww].push({ along: winAlong, halfW: 0.9, y0: 0.2, y1: effectiveCeilingM });
       wallCursorsUpper[ww].push({ along: winAlong, halfW: 0.9, y0: 0.2, y1: effectiveCeilingM });
     }
@@ -1416,14 +1448,14 @@ export const PinterestAIPanel: React.FC<Props> = ({
     // Derive exact window specs (including real sillHeightCm!) so windowsill plants/candles/books snap onto the true 20cm interior sill!
     const solverWindows: SolverWindowSpec[] = (() => {
       if (!tRoom.isMain) return [];
-      if (replaceExisting && styleToApply) {
+      if (replaceExisting && orientedStyle) {
         const winWalls: WallId[] =
-          Array.isArray(styleToApply.windowWalls) && styleToApply.windowWalls.length > 0
-            ? (styleToApply.windowWalls.filter(
+          Array.isArray(orientedStyle.windowWalls) && orientedStyle.windowWalls.length > 0
+            ? (orientedStyle.windowWalls.filter(
                 (w): w is WallId => w === 'north' || w === 'south' || w === 'east' || w === 'west'
               ) as WallId[])
-            : styleToApply.hasVisibleWindow
-            ? [styleToApply.primaryWindowWall || 'west']
+            : orientedStyle.hasVisibleWindow
+            ? [orientedStyle.primaryWindowWall || 'west']
             : [];
         const hasWinSillObj = ordered.some(
           (it) =>
@@ -1433,21 +1465,21 @@ export const PinterestAIPanel: React.FC<Props> = ({
             )
         );
         const inferredSillCm =
-          typeof styleToApply.windowSillHeightCm === 'number' && Number.isFinite(styleToApply.windowSillHeightCm)
-            ? Math.max(0, Math.min(155, Math.round(styleToApply.windowSillHeightCm)))
-            : styleToApply.hasMezzanine
+          typeof orientedStyle.windowSillHeightCm === 'number' && Number.isFinite(orientedStyle.windowSillHeightCm)
+            ? Math.max(0, Math.min(155, Math.round(orientedStyle.windowSillHeightCm)))
+            : orientedStyle.hasMezzanine
             ? 10
-            : styleToApply.windowHasDeepSill || hasWinSillObj
+            : orientedStyle.windowHasDeepSill || hasWinSillObj
             ? 88
             : 35;
         return winWalls.map((ww) => {
           const wLenCm = Math.round((ww === 'north' || ww === 'south' ? tRoom.w : tRoom.d) * 100);
           return {
             wall: ww,
-            offsetCm: Math.round(wLenCm * (styleToApply.hasMezzanine ? 0.32 : 0.5)),
-            widthCm: styleToApply.hasMezzanine ? 150 : Math.min(wLenCm - 50, 220),
+            offsetCm: Math.round(wLenCm * (orientedStyle.hasMezzanine ? 0.32 : 0.5)),
+            widthCm: orientedStyle.hasMezzanine ? 150 : Math.min(wLenCm - 50, 220),
             sillHeightCm: inferredSillCm,
-            hasSill: inferredSillCm >= 25 || Boolean(styleToApply.windowHasDeepSill) || hasWinSillObj,
+            hasSill: inferredSillCm >= 25 || Boolean(orientedStyle.windowHasDeepSill) || hasWinSillObj,
           };
         });
       }
@@ -1460,7 +1492,7 @@ export const PinterestAIPanel: React.FC<Props> = ({
       }));
     })();
 
-    // Stage 2: Enforce architectural parent-child & windowsill physics inside target room's local coordinates
+    // Stage 2: Enforce architectural parent-child, windowsill AND hard doorway/passage clearance inside target room!
     const localBuilt = builtObjects.map((o) => ({ ...o, x: o.x - tRoom.cx, z: o.z - tRoom.cz }));
     const localSolved = applyArchitecturalRelationships(
       localBuilt,
@@ -1468,7 +1500,8 @@ export const PinterestAIPanel: React.FC<Props> = ({
       { ...project, widthM: tRoom.w, depthM: tRoom.d },
       effectiveCeilingM,
       tRoom.isMain ? mezBounds : null,
-      solverWindows
+      solverWindows,
+      doorOpenings
     );
     const solvedObjects = localSolved.map((o) => ({
       ...o,
@@ -1477,7 +1510,7 @@ export const PinterestAIPanel: React.FC<Props> = ({
     }));
 
     // When focus prompt targets specific items only OR non-destructive append mode is active, don't overwrite room finishes blindly
-    const styleForScene = userFocusPrompt.trim() && !replaceExisting ? null : styleToApply;
+    const styleForScene = userFocusPrompt.trim() && !replaceExisting ? null : orientedStyle;
     onApplyPinterestScene(solvedObjects, styleForScene, replaceExisting, tRoom.id);
     setJobs((prev) => {
       const next = { ...prev };
@@ -1698,7 +1731,8 @@ export const PinterestAIPanel: React.FC<Props> = ({
             ceilingM: updatedCeil,
             mezzanine: updatedMez,
           }),
-          qaWindows
+          qaWindows,
+          getRoomDoorOpenings(project, 'main')
         );
 
         totalApplied += appliedCount;
@@ -2166,8 +2200,18 @@ export const PinterestAIPanel: React.FC<Props> = ({
         halfW: o.widthM * 0.5,
         halfD: o.depthM * 0.5,
       }));
-    const built = await buildInstant3DObject(item, itemPhotoUrl, occupied, { north: [], east: [], south: [], west: [] }, [], { north: [], east: [], south: [], west: [] }, project.ceilingM, getMezzanineBounds(project), project.mezzanine?.enabled ? project.mezzanine : null, tRoom);
-    // Run single-item placement through universal surface & windowsill solver so windowsill plants / tabletop vases never drop to y=0!
+    const singleDoors = getRoomDoorOpenings(project, tRoom.id);
+    const singleWallCursors: Record<WallId, WallSlot[]> = { north: [], east: [], south: [], west: [] };
+    for (const d of singleDoors) {
+      singleWallCursors[d.wall].push({
+        along: d.centerAlongM,
+        halfW: d.widthM * 0.5 + 0.14,
+        y0: 0,
+        y1: Math.min(project.ceilingM, d.heightM + 0.15),
+      });
+    }
+    const built = await buildInstant3DObject(item, itemPhotoUrl, occupied, singleWallCursors, [], { north: [], east: [], south: [], west: [] }, project.ceilingM, getMezzanineBounds(project), project.mezzanine?.enabled ? project.mezzanine : null, tRoom);
+    // Run single-item placement through universal surface, windowsill & doorway clearance solver!
     const roomWindows: SolverWindowSpec[] = tRoom.isMain
       ? project.windows.map((w) => ({ wall: w.wall, offsetCm: w.offsetCm, widthCm: w.widthCm, sillHeightCm: w.sillHeightCm, hasSill: w.hasSill }))
       : [];
@@ -2182,7 +2226,8 @@ export const PinterestAIPanel: React.FC<Props> = ({
       { ...project, widthM: tRoom.w, depthM: tRoom.d },
       project.ceilingM,
       tRoom.isMain ? getMezzanineBounds(project) : null,
-      roomWindows
+      roomWindows,
+      singleDoors
     );
     const solvedItem = solvedSingleList.find((o) => o.id === built.obj.id) || builtLocal;
     const placedObj: ArchPlacedObject = {
