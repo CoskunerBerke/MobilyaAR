@@ -44,7 +44,7 @@ import {
   type CloudStorageConfig,
 } from './lib/storageClient';
 import { ProductPage } from './components/ProductPage';
-import { ArchitecturalCinemaHero } from './components/ArchitecturalCinemaHero';
+import { LiveRoom3DHero } from './components/LiveRoom3DHero';
 
 function preprocessPhotoFor3D(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -797,12 +797,15 @@ export function App() {
         </div>
       </header>
 
-      {/* BÖLÜM 01: HİBRİT MİMARİ SİNEMA HERO (İNŞA ET SESLİ DÖNÜŞÜM + 3B KAT KESİTİ + CANLI VİDEO) */}
-      <ArchitecturalCinemaHero
+      {/* BÖLÜM 01: TAM EKRAN CANLI THREE.JS 3B ODA KURULUMU (360° GEZ + BİREBİR GERÇEK AR) */}
+      <LiveRoom3DHero
         onStartLiveAR={(productId) => {
-          const target =
-            (productId ? products.find((p) => p.id === productId) : null) || stageProduct;
+          const target = products.find((p) => p.id === productId) || stageProduct;
           setActiveState({ product: target, mode: 'ar' });
+        }}
+        onStartPlanner={(productId) => {
+          const target = products.find((p) => p.id === productId) || stageProduct;
+          setActiveState({ product: target, mode: 'planner', studioPreset: 'living' });
         }}
         onOpenBuilder={() => {
           setGenMsg(null);
