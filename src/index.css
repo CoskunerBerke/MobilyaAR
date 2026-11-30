@@ -35,8 +35,10 @@ html, body {
 
 .animate-river-continuous {
   display: flex;
+  flex-wrap: nowrap;
   width: max-content;
-  animation: river-continuous 44s linear infinite;
+  animation: river-continuous 28s linear infinite;
+  animation-play-state: running;
   will-change: transform;
 }
 
@@ -134,8 +136,7 @@ html, body {
 
 @media (prefers-reduced-motion: reduce) {
   .animate-arch-drift,
-  .animate-arch-pin-ring,
-  .animate-river-continuous {
+  .animate-arch-pin-ring {
     animation: none !important;
   }
   .arch-reveal {
@@ -147,17 +148,9 @@ html, body {
 
 /* Below-the-fold layout/paint containment for silky scrolling on Phones, iPads & Smart TVs */
 #katalog,
-#hizmetler,
-#yorumlar,
-#galeri,
 #iletisim {
   content-visibility: auto;
   contain-intrinsic-size: auto 720px;
-}
-
-/* Pause marquee off-hover / when user focuses */
-#yorumlar:hover .animate-river-continuous {
-  animation-play-state: paused;
 }
 
 /* High-contrast Smart TV (D-Pad) & keyboard focus visibility across the entire site */

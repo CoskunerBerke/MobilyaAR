@@ -772,20 +772,17 @@ export function App() {
         </a>
 
         <nav className="hidden lg:flex items-center gap-8 text-xs font-medium text-stone-300">
+          <a href="#hizmetler" className="hover:text-white transition whitespace-nowrap">
+            Nasıl Çalışır
+          </a>
           <a href="#studyo" className="hover:text-white transition whitespace-nowrap">
             Örnekler
           </a>
           <a href="#katalog" className="hover:text-white transition whitespace-nowrap">
             Mobilyalar
           </a>
-          <a href="#hizmetler" className="hover:text-white transition whitespace-nowrap">
-            Nasıl Çalışır
-          </a>
           <a href="#yorumlar" className="hover:text-white transition whitespace-nowrap">
             Yorumlar
-          </a>
-          <a href="#galeri" className="hover:text-white transition whitespace-nowrap">
-            Odalar
           </a>
           <a href="#iletisim" className="hover:text-white transition whitespace-nowrap">
             İletişim
@@ -829,7 +826,104 @@ export function App() {
         }}
       />
 
-      {/* BÖLÜM 02: HANGİ ODAYI GÖRMEK İSTERSİN?, BOŞ ODA / BİTMİŞ EV & ÖNCE/SONRA VİTRİNİ */}
+      {/* BÖLÜM 02: NASIL ÇALIŞIR? — HEMEN ÜSTTE, HERKESİN 5 SANİYEDE ANLAYACAĞI 3 BASİT ADIM */}
+      <section id="hizmetler" className="bg-white border-b border-stone-200">
+        <div className="arch-reveal max-w-7xl mx-auto px-4 lg:px-10 py-14 lg:py-20 space-y-10">
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-mono uppercase tracking-[0.2em] text-[#9c7349]">
+                3 Basit Adım · Hiçbir Teknik Bilgi Gerekmez
+              </p>
+              <h2 className="font-condensed text-4xl sm:text-5xl font-extrabold uppercase tracking-[-0.01em] text-stone-950 leading-[0.95]">
+                NASIL ÇALIŞIR?
+              </h2>
+            </div>
+            <p className="text-xs sm:text-sm text-stone-600 max-w-md leading-relaxed">
+              Hiçbir program indirmeden ya da mimari bilgi bilmeden telefonundan veya bilgisayarından
+              3 adımda evinin yeni halini gör.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 border-t border-l border-stone-200 bg-[#faf8f4]">
+            {[
+              {
+                no: '01',
+                title: 'Odanın Fotoğrafını Yükle',
+                desc: 'Telefonunla boş odanın ya da beğendiğin bir örnek odanın fotoğrafını seçip yükle. Oda birkaç saniyede ekrana gelsin.',
+                hint: 'Salon · Mutfak · Yatak Odası · Banyo',
+              },
+              {
+                no: '02',
+                title: 'Renkleri ve Mobilyaları Değiştir',
+                desc: 'Duvar boyasını, parkeyi ve koltukları tek tıkla dene. Tadilata veya alışverişe başlamadan önce odanın gerçek bitmiş halini gör.',
+                hint: 'Gerçek Boya & Parke · Gündüz / Akşam Işığı',
+              },
+              {
+                no: '03',
+                title: 'Kamerayla Kendi Evinde Gör',
+                desc: 'Uygulama indirmeden telefonunun kamerasını aç; beğendiğin koltuk veya masayı gerçek boyutunda kendi salonunun ortasına yerleştir.',
+                hint: 'Uygulamasız · Gerçek 1:1 Boyut · QR Kod',
+              },
+            ].map((step) => (
+              <div
+                key={step.no}
+                className="p-7 sm:p-8 border-r border-b border-stone-200 bg-white flex flex-col justify-between gap-6"
+              >
+                <div className="space-y-4">
+                  <span className="font-condensed text-4xl sm:text-5xl font-extrabold leading-none text-[#d14933] block">
+                    {step.no}
+                  </span>
+                  <div className="space-y-2">
+                    <h3 className="font-display text-base sm:text-lg font-bold text-stone-950">
+                      {step.title}
+                    </h3>
+                    <p className="text-xs sm:text-[13px] text-stone-600 leading-relaxed">
+                      {step.desc}
+                    </p>
+                  </div>
+                </div>
+                <p className="pt-4 border-t border-stone-100 text-[11px] font-mono text-stone-500">
+                  {step.hint}
+                </p>
+              </div>
+            ))}
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-1">
+            <div className="flex flex-wrap items-center gap-3">
+              <a
+                href="/mimari"
+                className="px-6 py-3.5 bg-[#d14933] hover:bg-[#b83c28] text-white text-xs font-bold uppercase tracking-[0.12em] inline-flex items-center gap-2 transition whitespace-nowrap"
+              >
+                <span>Hemen Odanı Tasarla</span>
+                <ArrowRight className="w-4 h-4" />
+              </a>
+              <button
+                type="button"
+                onClick={() => setActiveState({ product: stageProduct, mode: 'ar' })}
+                className="px-5 py-3.5 border border-stone-300 hover:border-stone-950 bg-white text-stone-950 text-xs font-bold uppercase tracking-wider inline-flex items-center gap-2 transition whitespace-nowrap"
+              >
+                <Camera className="w-3.5 h-3.5" />
+                <span>Telefon Kamerasıyla Dene</span>
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setGenMsg(null);
+                setBuilderTab('ai');
+                setShowBuilder(true);
+              }}
+              className="text-xs font-semibold text-stone-600 hover:text-stone-950 inline-flex items-center gap-1.5 self-start sm:self-auto transition"
+            >
+              <span>Mobilya mağazan mı var? Kendi ürün fotoğrafını yükle</span>
+              <ArrowUpRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* BÖLÜM 03: HANGİ ODAYI GÖRMEK İSTERSİN?, BOŞ ODA / BİTMİŞ EV & ÖNCE/SONRA VİTRİNİ */}
       <section id="studyo" className="bg-[#f5f3ee] border-b border-stone-200">
         <div className="max-w-7xl mx-auto px-4 lg:px-10 py-14 lg:py-20 space-y-14">
           {/* Sade Oda Seçici */}
@@ -1280,45 +1374,6 @@ export function App() {
               </div>
             </div>
           </div>
-
-          {/* 01–04 Herkes İçin Sade Özet */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 border-t border-l border-stone-300/80 bg-white">
-            {[
-              {
-                no: '01',
-                title: 'Fotoğraftan Hazır Oda',
-                desc: 'Beğendiğin bir salon, mutfak, banyo veya yatak odası fotoğrafını yükle; oda saniyeler içinde ekranda kurulsun.',
-              },
-              {
-                no: '02',
-                title: 'Gerçek Fotoğraf Gibi Gör',
-                desc: 'Duvar boyası, parke ve eşyaları değiştirdikten sonra tek dokunuşla evinin gerçek bitmiş halini gör.',
-              },
-              {
-                no: '03',
-                title: 'Hazır Ölçü ve Alışveriş Özeti',
-                desc: 'Kaç metrekare parke ve boya gideceğini otomatik hesapla, ustanla veya müşterinle tek dosya olarak paylaş.',
-              },
-              {
-                no: '04',
-                title: 'Telefon Kamerasıyla Evinde Dene',
-                desc: 'Uygulama indirmeden QR kod okut; koltuk veya masa gerçek boyutunda salonunun ortasına yerleşsin.',
-              },
-            ].map((item) => (
-              <div
-                key={item.no}
-                className="p-6 border-r border-b border-stone-300/80 flex flex-col justify-between gap-4"
-              >
-                <span className="text-xs font-mono text-[#9c7349]">{item.no}</span>
-                <div className="space-y-1.5">
-                  <h3 className="font-display text-sm sm:text-[15px] font-bold text-stone-950">
-                    {item.title}
-                  </h3>
-                  <p className="text-xs text-stone-600 leading-relaxed">{item.desc}</p>
-                </div>
-              </div>
-            ))}
-          </div>
         </div>
       </section>
 
@@ -1537,77 +1592,8 @@ export function App() {
         </div>
       </main>
 
-      {/* BÖLÜM 04: NASIL ÇALIŞIR? (01–06 HERKESİN ANLAYACAĞI SADE ÖZELLİKLER) */}
-      <section id="hizmetler" className="bg-[#f5f3ee] border-b border-stone-200">
-        <div className="arch-reveal max-w-7xl mx-auto px-4 lg:px-10 py-16 lg:py-20 space-y-10">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-            <div className="space-y-1.5">
-              <p className="text-[11px] font-mono uppercase tracking-[0.2em] text-[#9c7349]">
-                Teknik Bilgi Gerektirmez
-              </p>
-              <h2 className="font-condensed text-4xl sm:text-5xl font-extrabold uppercase tracking-[-0.01em] text-stone-950 leading-[0.95]">
-                NASIL ÇALIŞIR?
-              </h2>
-            </div>
-            <a
-              href="/mimari"
-              className="text-xs font-bold text-stone-950 hover:text-[#d14933] inline-flex items-center gap-1.5 whitespace-nowrap transition"
-            >
-              <span>Şimdi ücretsiz dene</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </a>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 border-t border-l border-stone-300/80 bg-white">
-            {[
-              {
-                no: '01',
-                title: 'Fotoğraf Yükle, Odan Kurulsun',
-                desc: 'Beğendiğin bir salon, mutfak, banyo veya yatak odası fotoğrafını yükle; oda saniyeler içinde düzenlenebilir hale gelsin.',
-              },
-              {
-                no: '02',
-                title: 'Gerçek Fotoğraf Gibi Bitmiş Halini Gör',
-                desc: 'Duvar rengini, parkeyi ve koltukları değiştirdikten sonra tek dokunuşla evinin gündüz ve akşam ışıklarında gerçek halini gör.',
-              },
-              {
-                no: '03',
-                title: 'Ölçü ve Malzeme Listesi Hazır Çıksın',
-                desc: 'Odaya kaç metrekare boya ve parke gerekeceğini otomatik hesaplayıp tek sayfalık anlaşılır dosya olarak indir veya paylaş.',
-              },
-              {
-                no: '04',
-                title: 'Telefon Kamerasıyla Evinde Dene',
-                desc: 'Hiçbir uygulama indirmeden QR kod okut; beğendiğin koltuk, masa ya da sandalye gerçek boyutunda odanın ortasına yerleşsin.',
-              },
-              {
-                no: '05',
-                title: 'Kendi Mobilyanın Fotoğrafını Yükle',
-                desc: 'Mobilya mağazan veya atölyen varsa sadece ürününün fotoğrafını ekle; müşterilerin satın almadan önce kendi salonunda denesin.',
-              },
-              {
-                no: '06',
-                title: 'Gerçek Boya ve Parke Renkleriyle Dene',
-                desc: 'Türkiye’de satılan gerçek duvar boyası, ahşap parke ve seramik renklerini odanın duvarında ve zemininde birebir karşılaştır.',
-              },
-            ].map((srv) => (
-              <div
-                key={srv.no}
-                className="p-7 border-r border-b border-stone-300/80 flex flex-col justify-between gap-5"
-              >
-                <span className="text-xs font-mono text-[#9c7349]">{srv.no}</span>
-                <div className="space-y-2">
-                  <h3 className="font-display text-base font-bold text-stone-950">{srv.title}</h3>
-                  <p className="text-xs text-stone-600 leading-relaxed">{srv.desc}</p>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* BÖLÜM 05: SEKTÖR REFERANSLARI (KESİNTİSİZ AKAN YORUM NEHRİ) */}
-      <section id="yorumlar" className="bg-white border-b border-stone-200 py-16 overflow-hidden">
+      {/* BÖLÜM 05: SEKTÖR GÖRÜŞLERİ (SAĞDAN SOLA KESİNTİSİZ AKAN YORUM NEHRİ) */}
+      <section id="yorumlar" className="bg-[#f5f3ee] border-b border-stone-200 py-16 overflow-hidden">
         <div className="arch-reveal max-w-7xl mx-auto px-4 lg:px-10 mb-10 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
           <div className="space-y-1.5">
             <p className="text-[11px] font-mono uppercase tracking-[0.2em] text-[#9c7349]">
@@ -1621,105 +1607,37 @@ export function App() {
         </div>
 
         <div className="relative overflow-hidden">
-          <div className="animate-river-continuous gap-5 px-4">
-            {[...SECTOR_REVIEWS, ...SECTOR_REVIEWS].map((rev, idx) => (
-              <blockquote
-                key={`${rev.name}-${idx}`}
-                className="w-[320px] sm:w-[370px] shrink-0 border border-stone-200 bg-[#faf8f4] p-6 flex flex-col justify-between gap-5"
-              >
-                <p className="text-xs sm:text-[13px] text-stone-700 leading-relaxed">
-                  &ldquo;{rev.quote}&rdquo;
-                </p>
-                <footer className="pt-4 border-t border-stone-200/80">
-                  <p className="text-xs font-bold text-stone-950">{rev.name}</p>
-                  <p className="text-[11px] text-stone-500 mt-0.5">{rev.role}</p>
-                </footer>
-              </blockquote>
-            ))}
-          </div>
-        </div>
-      </section>
+          <div
+            aria-hidden="true"
+            className="hidden sm:block pointer-events-none absolute inset-y-0 left-0 w-16 z-10 bg-gradient-to-r from-[#f5f3ee] to-transparent"
+          />
+          <div
+            aria-hidden="true"
+            className="hidden sm:block pointer-events-none absolute inset-y-0 right-0 w-16 z-10 bg-gradient-to-l from-[#f5f3ee] to-transparent"
+          />
 
-      {/* BÖLÜM 06: ÖRNEK ODALAR (2x2 — SALON, MUTFAK, YATAK ODASI, BANYO) */}
-      <section id="galeri" className="bg-[#f5f3ee] border-b border-stone-200">
-        <div className="arch-reveal max-w-7xl mx-auto px-4 lg:px-10 py-16 lg:py-20">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10">
-            <div className="space-y-1.5">
-              <p className="text-[11px] font-mono uppercase tracking-[0.2em] text-[#9c7349]">
-                Hazırlanan Örnek Odalar
-              </p>
-              <h2 className="font-condensed text-4xl sm:text-5xl font-extrabold uppercase tracking-[-0.01em] text-stone-950 leading-[0.95]">
-                ÖRNEK ODALAR.
-              </h2>
-            </div>
-            <a
-              href="/mimari"
-              className="px-5 py-3 bg-stone-950 hover:bg-stone-800 text-white text-xs font-bold inline-flex items-center gap-1.5 transition whitespace-nowrap shrink-0 self-start sm:self-auto"
-            >
-              <span>Kendi Odanı Tasarla</span>
-              <ArrowUpRight className="w-3.5 h-3.5" />
-            </a>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {[
-              {
-                img: '/showcase/kitchen-sunlit-vray.jpg',
-                no: '01',
-                room: 'Mutfak',
-                title: 'Modern Açık Renk Mutfak ve Kahvaltı Adası',
-                sub: 'Kulpsuz dolaplar, açık renk tezgah, kahvaltı barı ve sarkıt aydınlatmalar',
-              },
-              {
-                img: '/showcase/dining-sunlit-vray.jpg',
-                no: '02',
-                room: 'Yemek Odası',
-                title: 'Doğal Taş Yemek Masası ve Işıklı Vitrin',
-                sub: 'Sıcak ahşap zemin, rahat kumaş sandalyeler ve aydınlatmalı ceviz dolap',
-              },
-              {
-                img: '/showcase/bedroom-sunlit-vray.jpg',
-                no: '03',
-                room: 'Yatak Odası',
-                title: 'Ahşap Çıtalı Ferah Yatak Odası',
-                sub: 'Yatak başlığı arkasında ceviz çıta duvar, yumuşak tavan ışığı ve meşe parke',
-              },
-              {
-                img: '/showcase/bathroom-sunlit-vray.jpg',
-                no: '04',
-                room: 'Banyo',
-                title: 'Doğal Taş Kaplama Ferah Banyo',
-                sub: 'Oval küvet, siyah duş seti, havlupan ve arkadan ışıklı banyo aynası',
-              },
-            ].map((card) => (
-              <a
-                key={card.no}
-                href="/mimari"
-                className="group border border-stone-200 hover:border-stone-900 bg-white overflow-hidden flex flex-col transition"
+          <div className="animate-river-continuous">
+            {[0, 1].map((dupIdx) => (
+              <div
+                key={`review-track-${dupIdx}`}
+                aria-hidden={dupIdx === 1}
+                className="flex shrink-0 gap-5 pr-5"
               >
-                <div className="aspect-[16/10] bg-stone-100 overflow-hidden relative border-b border-stone-200">
-                  <img
-                    src={card.img}
-                    alt={card.title}
-                    loading="lazy"
-                    className="w-full h-full object-cover transition duration-700 group-hover:scale-[1.03]"
-                  />
-                </div>
-                <div className="p-5 flex items-center justify-between gap-4">
-                  <div className="min-w-0">
-                    <p className="text-[10px] font-mono uppercase tracking-wider text-[#9c7349]">
-                      {card.no} · {card.room}
+                {SECTOR_REVIEWS.map((rev, idx) => (
+                  <blockquote
+                    key={`${dupIdx}-${rev.name}-${idx}`}
+                    className="w-[320px] sm:w-[370px] shrink-0 border border-stone-200 bg-white p-6 flex flex-col justify-between gap-5"
+                  >
+                    <p className="text-xs sm:text-[13px] text-stone-700 leading-relaxed">
+                      &ldquo;{rev.quote}&rdquo;
                     </p>
-                    <h3 className="font-display text-sm sm:text-base font-bold text-stone-950 mt-0.5">
-                      {card.title}
-                    </h3>
-                    <p className="text-xs text-stone-600 mt-1 leading-relaxed">{card.sub}</p>
-                  </div>
-                  <span className="w-9 h-9 border border-stone-300 group-hover:border-stone-950 group-hover:bg-stone-950 group-hover:text-white text-stone-900 flex items-center justify-center shrink-0 transition">
-                    <ArrowUpRight className="w-4 h-4" />
-                  </span>
-                </div>
-              </a>
+                    <footer className="pt-4 border-t border-stone-200/80">
+                      <p className="text-xs font-bold text-stone-950">{rev.name}</p>
+                      <p className="text-[11px] text-stone-500 mt-0.5">{rev.role}</p>
+                    </footer>
+                  </blockquote>
+                ))}
+              </div>
             ))}
           </div>
         </div>
@@ -1884,14 +1802,14 @@ export function App() {
             <span className="text-stone-400">Evini Önceden Gör &amp; Mobilyanı Odanda Dene</span>
           </div>
           <div className="flex items-center gap-6 text-[11px]">
+            <a href="#hizmetler" className="hover:text-white transition whitespace-nowrap">
+              Nasıl Çalışır
+            </a>
             <a href="#studyo" className="hover:text-white transition whitespace-nowrap">
               Örnekler
             </a>
             <a href="#katalog" className="hover:text-white transition whitespace-nowrap">
               Mobilyalar
-            </a>
-            <a href="#hizmetler" className="hover:text-white transition whitespace-nowrap">
-              Nasıl Çalışır
             </a>
             <a href="/mimari" className="hover:text-white transition whitespace-nowrap">
               Odanı Tasarla
