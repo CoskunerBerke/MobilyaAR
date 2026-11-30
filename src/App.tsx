@@ -1,9 +1,9 @@
-import React, { useEffect, useState } from 'react';
-import '@google/model-viewer';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   ArrowRight,
   ArrowUpRight,
+  Box,
   Camera,
   Check,
   Copy,
@@ -19,7 +19,6 @@ import {
 } from 'lucide-react';
 import { PRODUCTS, findProduct, resolveStaticUsdzUrl, type Product } from './lib/products';
 import { buildShareUrl, getPublicOrigin } from './lib/server';
-import { convertCadFileToGlb } from './lib/cadImport';
 import type { DemoStudioPresetId } from './lib/demoRooms';
 import {
   getMembershipState,
@@ -43,8 +42,12 @@ import {
   saveProductToCloudStorage,
   type CloudStorageConfig,
 } from './lib/storageClient';
-import { ProductPage } from './components/ProductPage';
 import { LiveRoom3DHero } from './components/LiveRoom3DHero';
+
+// Lazy-load ProductPage (+ @google/model-viewer & RoomPlanner3D) so landing page loads ultra-fast on phones, iPads & Smart TVs!
+const ProductPage = lazy(() =>
+  import('./components/ProductPage').then((m) => ({ default: m.ProductPage }))
+);
 
 function preprocessPhotoFor3D(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -350,6 +353,12 @@ export function App() {
   }, [showBuilder]);
 
   useEffect(() => {
+    if (showcaseTab === 'product3d') {
+      void import('@google/model-viewer');
+    }
+  }, [showcaseTab]);
+
+  useEffect(() => {
     if (activeState || resolvingCloudLink) return;
     const nodes = Array.from(document.querySelectorAll<HTMLElement>('.arch-reveal'));
     if (nodes.length === 0) return;
@@ -531,6 +540,7 @@ export function App() {
     setGenMsg('CAD dosyası 1:1 metreye çevrilip y=0 tabanına hizalanıyor...');
     try {
       const wVal = parseFloat(cadWidthCm);
+      const { convertCadFileToGlb } = await import('./lib/cadImport');
       const converted = await convertCadFileToGlb(cadFile, {
         targetWidthCm: Number.isFinite(wVal) && wVal > 1 ? wVal : undefined,
         zUp: cadZUp,
@@ -709,31 +719,40 @@ export function App() {
 
   if (activeState) {
     return (
-      <ProductPage
-        product={activeState.product}
-        products={products}
-        startMode={activeState.mode}
-        initialStudioPreset={activeState.studioPreset}
-        initialColorHex={activeState.colorHex}
-        onAddCustomProduct={(prod) => setProducts((prev) => [prod, ...prev])}
-        onOpenAiBuilder={() => {
-          setActiveState(null);
-          setGenMsg(null);
-          setBuilderTab('ai');
-          setShowBuilder(true);
-        }}
-        onBack={() => {
-          window.history.replaceState({}, '', window.location.pathname);
-          setActiveState(null);
-        }}
-      />
+      <Suspense
+        fallback={
+          <div className="min-h-screen bg-[#0d0d0c] text-white flex flex-col items-center justify-center gap-3 p-6 text-center">
+            <Loader2 className="w-7 h-7 animate-spin text-[#c9a277]" />
+            <p className="text-sm font-semibold">Canlı 1:1 AR stüdyosu hazırlanıyor...</p>
+          </div>
+        }
+      >
+        <ProductPage
+          product={activeState.product}
+          products={products}
+          startMode={activeState.mode}
+          initialStudioPreset={activeState.studioPreset}
+          initialColorHex={activeState.colorHex}
+          onAddCustomProduct={(prod) => setProducts((prev) => [prod, ...prev])}
+          onOpenAiBuilder={() => {
+            setActiveState(null);
+            setGenMsg(null);
+            setBuilderTab('ai');
+            setShowBuilder(true);
+          }}
+          onBack={() => {
+            window.history.replaceState({}, '', window.location.pathname);
+            setActiveState(null);
+          }}
+        />
+      </Suspense>
     );
   }
 
   return (
-    <div className="min-h-screen bg-[#faf8f4] text-stone-950 overflow-x-clip pb-16 md:pb-0">
-      {/* Üst Menü — Sade, Tek Satır, Her Şey Tek Bakışta Net */}
-      <header className="h-16 border-b border-white/10 px-4 lg:px-10 flex items-center justify-between gap-4 sticky top-0 bg-[#0b0b0a]/95 backdrop-blur-xl text-white z-30">
+    <div className="min-h-screen bg-[#faf8f4] text-stone-950 overflow-x-clip pb-20 md:pb-0">
+      {/* Üst Menü — Sade, Tek Satır, 0 GPU Blur Maliyeti, Telefon / iPad / TV / Masaüstü Uyumlu */}
+      <header className="h-16 border-b border-white/10 px-4 lg:px-10 flex items-center justify-between gap-4 sticky top-0 bg-[#0b0b0a]/98 text-white z-30">
         <a href="#" className="flex items-center gap-2.5 whitespace-nowrap shrink-0">
           <svg
             width="24"
@@ -1418,6 +1437,7 @@ export function App() {
                             src={p.thumbUrl}
                             alt={p.name}
                             loading="lazy"
+                            decoding="async"
                             className={`w-full h-full transition duration-500 group-hover:scale-[1.03] ${
                               isLifestylePhoto
                                 ? 'object-cover object-center'
@@ -1425,18 +1445,19 @@ export function App() {
                             }`}
                           />
                         ) : (
-                          <model-viewer
-                            src={p.glbUrl}
-                            loading="lazy"
-                            camera-controls
-                            auto-rotate
-                            interaction-prompt="none"
-                            shadow-intensity="1.2"
-                            exposure="1.05"
-                            environment-image="neutral"
-                            camera-orbit="28deg 74deg auto"
-                            style={{ width: '100%', height: '100%' }}
-                          />
+                          <button
+                            type="button"
+                            onClick={() => setActiveState({ product: p, mode: 'ar' })}
+                            className="w-full h-full bg-[#f5f3ee] hover:bg-[#ebe7df] flex flex-col items-center justify-center gap-2 p-6 text-center transition"
+                          >
+                            <Box className="w-7 h-7 text-stone-500" />
+                            <span className="text-[11px] font-mono uppercase tracking-[0.16em] text-stone-700 font-semibold">
+                              1:1 3B Model Hazır
+                            </span>
+                            <span className="text-[11px] text-stone-500">
+                              360° incelemek veya AR&apos;da açmak için tıkla
+                            </span>
+                          </button>
                         )}
                         {p.cloudStored && (
                           <button
@@ -1881,8 +1902,8 @@ export function App() {
         </div>
       </footer>
 
-      {/* Mobil Hızlı Erişim Çubuğu (MobileQuickBar) */}
-      <div className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-stone-200 px-3 py-2 flex items-center gap-2">
+      {/* Mobil Hızlı Erişim Çubuğu (iPhone safe-area uyumlu · 0 GPU blur) */}
+      <div className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/98 border-t border-stone-200 px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] flex items-center gap-2">
         <a
           href="/mimari"
           className="flex-1 py-2.5 text-center bg-stone-950 text-white text-xs font-bold whitespace-nowrap"

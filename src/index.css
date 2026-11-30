@@ -145,6 +145,39 @@ html, body {
   }
 }
 
+/* Below-the-fold layout/paint containment for silky scrolling on Phones, iPads & Smart TVs */
+#katalog,
+#hizmetler,
+#yorumlar,
+#galeri,
+#iletisim {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 720px;
+}
+
+/* Pause marquee off-hover / when user focuses */
+#yorumlar:hover .animate-river-continuous {
+  animation-play-state: paused;
+}
+
+/* High-contrast Smart TV (D-Pad) & keyboard focus visibility across the entire site */
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: 2px solid #d14933;
+  outline-offset: 2px;
+}
+
+/* Touch ergonomics for iPhone, Android & iPad */
+@media (pointer: coarse) {
+  button,
+  a {
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
 /* Custom sleek scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
