@@ -360,7 +360,7 @@ export function FullRoomCinemaHero({
         <div className="hidden lg:flex absolute inset-0 z-20 pointer-events-none">
           <div className="w-full max-w-7xl mx-auto px-10 flex flex-col justify-between py-10 xl:py-12">
             {/* Sol Editoryal Başlık Alanı — Kutusuz, Çerçevesiz, Doğrudan Sahne Üzerinde */}
-            <div className="my-auto max-w-[520px] pb-6 pointer-events-auto">
+            <div className="my-auto max-w-[640px] pb-6 pointer-events-auto">
               <div className="flex items-center gap-3 mb-4">
                 <span className="h-[1px] w-8 bg-[#e2c297]" />
                 <span className="text-[11px] font-mono uppercase tracking-[0.22em] text-[#ebd2b0] [text-shadow:0_1px_10px_rgba(0,0,0,0.6)]">
@@ -368,7 +368,7 @@ export function FullRoomCinemaHero({
                 </span>
               </div>
 
-              <h1 className="font-condensed text-[60px] xl:text-[74px] font-extrabold uppercase tracking-[-0.015em] leading-[0.91] text-white [text-shadow:0_4px_26px_rgba(0,0,0,0.48)]">
+              <h1 className="font-condensed text-[56px] xl:text-[68px] font-extrabold uppercase tracking-[-0.01em] leading-[0.98] text-white [text-shadow:0_4px_26px_rgba(0,0,0,0.48)]">
                 EVİNİN YENİ HALİNİ
                 <br />
                 BAŞLAMADAN ÖNCE GÖR.
