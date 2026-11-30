@@ -16,6 +16,10 @@ html, body {
   font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
 }
 
+.font-condensed {
+  font-family: 'Barlow Condensed', 'Plus Jakarta Sans', system-ui, sans-serif;
+}
+
 .font-mono {
   font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 }
@@ -34,6 +38,111 @@ html, body {
   width: max-content;
   animation: river-continuous 44s linear infinite;
   will-change: transform;
+}
+
+/* Architectural Hero Cinema & Build-Sequence Effects */
+@keyframes arch-scan-sweep {
+  0% {
+    transform: translateX(-12%);
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  88% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(112%);
+    opacity: 0;
+  }
+}
+
+@keyframes arch-light-flare {
+  0% {
+    transform: translateX(-30%) skewX(-16deg);
+    opacity: 0;
+  }
+  35% {
+    opacity: 0.72;
+  }
+  100% {
+    transform: translateX(135%) skewX(-16deg);
+    opacity: 0;
+  }
+}
+
+@keyframes arch-pin-ring {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.75;
+  }
+  70% {
+    transform: scale(1.95);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.95);
+    opacity: 0;
+  }
+}
+
+@keyframes arch-ken-burns {
+  0% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: scale(1.045) translate3d(-0.6%, -0.4%, 0);
+  }
+  100% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+.animate-arch-scan {
+  animation: arch-scan-sweep 1.25s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.animate-arch-flare {
+  animation: arch-light-flare 1.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.animate-arch-pin-ring {
+  animation: arch-pin-ring 2.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.animate-arch-drift {
+  animation: arch-ken-burns 26s ease-in-out infinite;
+  will-change: transform;
+}
+
+/* Smooth GPU-composited scroll reveal */
+.arch-reveal {
+  opacity: 0;
+  transform: translate3d(0, 22px, 0);
+  transition: opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
+}
+
+.arch-reveal.arch-reveal-in {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-arch-drift,
+  .animate-arch-pin-ring,
+  .animate-river-continuous {
+    animation: none !important;
+  }
+  .arch-reveal {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
 }
 
 /* Custom sleek scrollbars */
