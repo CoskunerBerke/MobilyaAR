@@ -83,6 +83,42 @@ export function playModeSwitchSound(enabled: boolean): void {
   }
 }
 
+export function playVrayRenderSound(enabled: boolean): void {
+  if (!enabled) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    const master = ctx.createGain();
+    master.gain.setValueAtTime(0.55, now);
+    master.connect(ctx.destination);
+
+    // Delicate luminous shutter/scan sweep + warm harmonic reveal
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(420, now);
+    lp.frequency.exponentialRampToValueAtTime(2200, now + 0.55);
+    lp.frequency.exponentialRampToValueAtTime(880, now + 1.25);
+    lp.connect(master);
+
+    [329.63, 493.88, 659.25].forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = idx === 1 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(f, now);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(0.045 / (1 + idx * 0.2), now + 0.22 + idx * 0.04);
+      gain.gain.exponentialRampToValueAtTime(0.0003, now + 1.25);
+      osc.connect(gain);
+      gain.connect(lp);
+      osc.start(now);
+      osc.stop(now + 1.3);
+    });
+  } catch {
+    // ignore
+  }
+}
+
 /**
  * Choreographed 3.6s architectural build soundscape:
  * 0.00s: Concrete foundation thud + air sweep

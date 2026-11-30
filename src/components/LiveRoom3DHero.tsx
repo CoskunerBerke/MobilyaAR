@@ -12,6 +12,7 @@ import {
   Layers,
   Moon,
   RotateCcw,
+  Sparkles,
   Sun,
   Volume2,
   VolumeX,
@@ -25,11 +26,13 @@ import {
   playBuildSequenceSound,
   playModeSwitchSound,
   playPinClickSound,
+  playVrayRenderSound,
 } from '../lib/architecturalSound';
 
 type LightingMood = 'day' | 'evening';
 type FloorFinish = 'oak' | 'walnut' | 'travertine';
 type CameraView = 'diorama' | 'inside' | 'plan' | 'film';
+type LoopVisualStage = 'live3d' | 'scanning' | 'vray' | 'returning';
 
 interface ShowcasePieceSpec {
   productId: string;
@@ -111,8 +114,8 @@ const CAMERA_PRESETS: Record<
   { pos: [number, number, number]; target: [number, number, number]; autoRotate: boolean }
 > = {
   diorama: {
-    pos: [4.65, 3.35, 5.1],
-    target: [0.05, 0.72, -0.2],
+    pos: [4.85, 3.65, 5.55],
+    target: [-0.05, 0.82, -0.25],
     autoRotate: true,
   },
   inside: {
@@ -131,9 +134,22 @@ const ROOM_W = 5.6;
 const ROOM_D = 4.6;
 const WALL_H = 2.95;
 
+// Continuous 3B -> V-Ray -> 3B loop cadence (seconds)
+const LOOP_LIVE3D_HOLD_SEC = 4.4;
+const LOOP_SCAN_DUR_SEC = 1.35;
+const LOOP_VRAY_HOLD_SEC = 4.8;
+const LOOP_RETURN_DUR_SEC = 0.95;
+const LOOP_TOTAL_SEC =
+  LOOP_LIVE3D_HOLD_SEC + LOOP_SCAN_DUR_SEC + LOOP_VRAY_HOLD_SEC + LOOP_RETURN_DUR_SEC;
+
 function easeOutCubic(t: number): number {
   const c = Math.max(0, Math.min(1, t));
   return 1 - Math.pow(1 - c, 3);
+}
+
+function easeInOutCubic(t: number): number {
+  const c = Math.max(0, Math.min(1, t));
+  return c < 0.5 ? 4 * c * c * c : 1 - Math.pow(-2 * c + 2, 3) / 2;
 }
 
 function easeOutBack(t: number): number {
@@ -155,11 +171,16 @@ export function LiveRoom3DHero({
   onOpenBuilder,
 }: LiveRoom3DHeroProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
+  const vrayMaskRef = useRef<HTMLDivElement | null>(null);
+  const vrayImgRef = useRef<HTMLImageElement | null>(null);
+  const vrayBeamRef = useRef<HTMLDivElement | null>(null);
 
   const [mood, setMood] = useState<LightingMood>('day');
   const [floorFinish, setFloorFinish] = useState<FloorFinish>('oak');
   const [cameraView, setCameraView] = useState<CameraView>('diorama');
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const [autoLoop, setAutoLoop] = useState(true);
+  const [loopStage, setLoopStage] = useState<LoopVisualStage>('live3d');
   const [selectedProductId, setSelectedProductId] = useState<string | null>(null);
   const [hoveredProductId, setHoveredProductId] = useState<string | null>(null);
   const [loadedModelsCount, setLoadedModelsCount] = useState(0);
@@ -172,8 +193,12 @@ export function LiveRoom3DHero({
   // Refs synced into the Three.js animation loop without recreating WebGL context
   const stateRef = useRef({
     mood: 'day' as LightingMood,
+    floorFinish: 'oak' as FloorFinish,
     cameraView: 'diorama' as CameraView,
     soundEnabled: true,
+    autoLoop: true,
+    loopOriginMs: 0,
+    lastStage: 'live3d' as LoopVisualStage,
     selectedProductId: null as string | null,
     hoveredProductId: null as string | null,
     assemblyStartMs: 0,
@@ -199,6 +224,7 @@ export function LiveRoom3DHero({
 
   // Sync floor material immediately in WebGL
   useEffect(() => {
+    stateRef.current.floorFinish = floorFinish;
     const mat = floorMeshMatRef.current;
     if (!mat) return;
     const spec = FLOOR_SPECS[floorFinish];
@@ -208,7 +234,7 @@ export function LiveRoom3DHero({
     mat.needsUpdate = true;
   }, [floorFinish]);
 
-  // Sync lighting mood & sound smoothly
+  // Sync lighting mood, sound & auto-loop cleanly
   useEffect(() => {
     stateRef.current.mood = mood;
   }, [mood]);
@@ -216,6 +242,10 @@ export function LiveRoom3DHero({
   useEffect(() => {
     stateRef.current.soundEnabled = soundEnabled;
   }, [soundEnabled]);
+
+  useEffect(() => {
+    stateRef.current.autoLoop = autoLoop;
+  }, [autoLoop]);
 
   // Sync camera preset smoothly
   useEffect(() => {
@@ -239,15 +269,50 @@ export function LiveRoom3DHero({
     stateRef.current.hoveredProductId = hoveredProductId;
   }, [hoveredProductId]);
 
+  const pauseLoopForInteraction = useCallback(() => {
+    stateRef.current.autoLoop = false;
+    stateRef.current.lastStage = 'live3d';
+    setAutoLoop(false);
+    setLoopStage('live3d');
+  }, []);
+
+  const triggerInstantVrayLoop = useCallback(() => {
+    setCameraView('diorama');
+    setMood('day');
+    setFloorFinish('oak');
+    setSelectedProductId(null);
+    stateRef.current.mood = 'day';
+    stateRef.current.floorFinish = 'oak';
+    stateRef.current.cameraView = 'diorama';
+    stateRef.current.selectedProductId = null;
+    stateRef.current.userInteracted = false;
+    stateRef.current.camGoalPos.set(...CAMERA_PRESETS.diorama.pos);
+    stateRef.current.camGoalTarget.set(...CAMERA_PRESETS.diorama.target);
+    stateRef.current.camTransitioning = true;
+    stateRef.current.autoLoop = true;
+    // Jump directly to the start of the V-Ray scan beam!
+    stateRef.current.loopOriginMs = performance.now() - LOOP_LIVE3D_HOLD_SEC * 1000;
+    setAutoLoop(true);
+    playVrayRenderSound(soundEnabled);
+  }, [soundEnabled]);
+
   const replayAssembly = useCallback(
     (withSound: boolean) => {
-      if (cameraView === 'film') setCameraView('diorama');
-      stateRef.current.assemblyStartMs = performance.now();
+      if (cameraView !== 'diorama') setCameraView('diorama');
+      setMood('day');
+      setFloorFinish('oak');
+      const now = performance.now();
+      stateRef.current.assemblyStartMs = now;
+      stateRef.current.loopOriginMs = now;
+      stateRef.current.autoLoop = true;
+      stateRef.current.lastStage = 'live3d';
       stateRef.current.camGoalPos.set(...CAMERA_PRESETS.diorama.pos);
       stateRef.current.camGoalTarget.set(...CAMERA_PRESETS.diorama.target);
       stateRef.current.camTransitioning = true;
       stateRef.current.userInteracted = false;
       setSelectedProductId(null);
+      setAutoLoop(true);
+      setLoopStage('live3d');
       setAssemblyDone(false);
       if (withSound) {
         playBuildSequenceSound(soundEnabled);
@@ -262,10 +327,10 @@ export function LiveRoom3DHero({
     if (!container) return;
 
     const scene = new THREE.Scene();
-    const bgDay = new THREE.Color('#161614');
+    const bgDay = new THREE.Color('#151513');
     const bgEvening = new THREE.Color('#090b10');
     scene.background = bgDay.clone();
-    scene.fog = new THREE.Fog('#161614', 14, 28);
+    scene.fog = new THREE.Fog('#151513', 14, 28);
 
     const width = Math.max(1, container.clientWidth);
     const height = Math.max(1, container.clientHeight);
@@ -309,6 +374,12 @@ export function LiveRoom3DHero({
       stateRef.current.userInteracted = true;
       stateRef.current.camTransitioning = false;
       controls.autoRotate = false;
+      if (stateRef.current.autoLoop) {
+        stateRef.current.autoLoop = false;
+        stateRef.current.lastStage = 'live3d';
+        setAutoLoop(false);
+        setLoopStage('live3d');
+      }
     };
     controls.addEventListener('start', onControlStart);
 
@@ -756,8 +827,10 @@ export function LiveRoom3DHero({
     });
     ro.observe(container);
 
-    // Start live architectural room assembly right on mount!
-    stateRef.current.assemblyStartMs = performance.now();
+    // Start live architectural room assembly & continuous 3B <-> V-Ray loop right on mount!
+    const initNow = performance.now();
+    stateRef.current.assemblyStartMs = initNow;
+    stateRef.current.loopOriginMs = initNow;
     let markedDone = false;
     let rafId = 0;
 
@@ -836,8 +909,88 @@ export function LiveRoom3DHero({
       windowGlowMat.opacity += ((isEvening ? 0.03 : 0.16) - windowGlowMat.opacity) * 0.06;
       renderer.toneMappingExposure += ((isEvening ? 0.86 : 1.08) - renderer.toneMappingExposure) * 0.06;
 
-      // 6. Smooth camera transitions & gentle open-corner cinematic showcase sway (never clips behind walls!)
-      if (stateRef.current.camTransitioning && !stateRef.current.userInteracted) {
+      // 6. Continuous 3B -> V-Ray Render -> 3B Loop + Smooth Open-Corner Camera Alignment
+      const loopActive =
+        stateRef.current.autoLoop &&
+        stateRef.current.cameraView === 'diorama' &&
+        stateRef.current.mood === 'day' &&
+        stateRef.current.floorFinish === 'oak' &&
+        !stateRef.current.userInteracted &&
+        !stateRef.current.selectedProductId;
+
+      let nextStage: LoopVisualStage = 'live3d';
+      let revealPct = 0;
+      let beamVisible = false;
+      let vrayZoom = 1;
+
+      if (loopActive) {
+        const rawSec = Math.max(0, (now - stateRef.current.loopOriginMs) / 1000);
+        const loopT = rawSec % LOOP_TOTAL_SEC;
+        const scanEnd = LOOP_LIVE3D_HOLD_SEC + LOOP_SCAN_DUR_SEC;
+        const vrayEnd = scanEnd + LOOP_VRAY_HOLD_SEC;
+
+        if (loopT < LOOP_LIVE3D_HOLD_SEC) {
+          nextStage = 'live3d';
+          revealPct = 0;
+        } else if (loopT < scanEnd) {
+          nextStage = 'scanning';
+          const p = easeInOutCubic((loopT - LOOP_LIVE3D_HOLD_SEC) / LOOP_SCAN_DUR_SEC);
+          revealPct = p * 100;
+          beamVisible = p > 0.01 && p < 0.99;
+        } else if (loopT < vrayEnd) {
+          nextStage = 'vray';
+          revealPct = 100;
+          const holdP = (loopT - scanEnd) / LOOP_VRAY_HOLD_SEC;
+          vrayZoom = 1 + 0.016 * Math.sin(holdP * Math.PI);
+        } else {
+          nextStage = 'returning';
+          const p = easeInOutCubic((loopT - vrayEnd) / LOOP_RETURN_DUR_SEC);
+          revealPct = (1 - p) * 100;
+          beamVisible = p > 0.02 && p < 0.98;
+        }
+      }
+
+      if (nextStage !== stateRef.current.lastStage) {
+        stateRef.current.lastStage = nextStage;
+        setLoopStage(nextStage);
+      }
+
+      const maskEl = vrayMaskRef.current;
+      if (maskEl) {
+        if (revealPct <= 0.1) {
+          maskEl.style.opacity = '0';
+          maskEl.style.clipPath = 'inset(0 100% 0 0)';
+          maskEl.style.pointerEvents = 'none';
+        } else {
+          maskEl.style.opacity = '1';
+          maskEl.style.clipPath = `inset(0 ${(100 - revealPct).toFixed(2)}% 0 0)`;
+          maskEl.style.pointerEvents = nextStage === 'vray' ? 'auto' : 'none';
+        }
+      }
+      const imgEl = vrayImgRef.current;
+      if (imgEl) {
+        imgEl.style.transform = `scale(${vrayZoom.toFixed(4)})`;
+      }
+      const beamEl = vrayBeamRef.current;
+      if (beamEl) {
+        beamEl.style.opacity = beamVisible ? '1' : '0';
+        beamEl.style.left = `${revealPct.toFixed(2)}%`;
+      }
+
+      // Camera motion: align cleanly right before V-Ray sweep, gentle open-corner sway during 3D viewing
+      const lockForVray = loopActive && nextStage !== 'live3d';
+      const preAlignForVray =
+        loopActive &&
+        nextStage === 'live3d' &&
+        ((Math.max(0, (now - stateRef.current.loopOriginMs) / 1000) % LOOP_TOTAL_SEC) >
+          LOOP_LIVE3D_HOLD_SEC - 1.0);
+
+      if (lockForVray || preAlignForVray) {
+        const alignPos = stateRef.current.camGoalPos.set(...CAMERA_PRESETS.diorama.pos);
+        const alignTarget = stateRef.current.camGoalTarget.set(...CAMERA_PRESETS.diorama.target);
+        camera.position.lerp(alignPos, 0.08);
+        controls.target.lerp(alignTarget, 0.09);
+      } else if (stateRef.current.camTransitioning && !stateRef.current.userInteracted) {
         camera.position.lerp(stateRef.current.camGoalPos, 0.07);
         controls.target.lerp(stateRef.current.camGoalTarget, 0.08);
         if (
@@ -850,14 +1003,14 @@ export function LiveRoom3DHero({
         stateRef.current.cameraView === 'diorama' &&
         !stateRef.current.userInteracted
       ) {
-        const swayAngle = 0.72 + Math.sin(elapsedSec * 0.26) * 0.36;
-        const radius = 6.85;
+        const swayAngle = 0.72 + Math.sin(elapsedSec * 0.35) * 0.14;
+        const radius = 7.36;
         const desiredX = Math.sin(swayAngle) * radius;
         const desiredZ = Math.cos(swayAngle) * radius;
-        const desiredY = 3.32 + Math.sin(elapsedSec * 0.18) * 0.18;
-        camera.position.x += (desiredX - camera.position.x) * 0.025;
-        camera.position.y += (desiredY - camera.position.y) * 0.025;
-        camera.position.z += (desiredZ - camera.position.z) * 0.025;
+        const desiredY = 3.65 + Math.sin(elapsedSec * 0.24) * 0.1;
+        camera.position.x += (desiredX - camera.position.x) * 0.03;
+        camera.position.y += (desiredY - camera.position.y) * 0.03;
+        camera.position.z += (desiredZ - camera.position.z) * 0.03;
       }
 
       controls.update();
@@ -883,6 +1036,7 @@ export function LiveRoom3DHero({
 
   const handleSelectPieceChip = (productId: string) => {
     playPinClickSound(soundEnabled);
+    pauseLoopForInteraction();
     if (cameraView === 'film') setCameraView('diorama');
     setSelectedProductId((prev) => (prev === productId ? null : productId));
   };
@@ -893,7 +1047,7 @@ export function LiveRoom3DHero({
       className="relative w-full bg-[#121210] text-white border-b border-stone-800 overflow-hidden"
     >
       {/* TAM EKRAN KENARSIZ 3B WEBGL SAHNESİ (Masaüstünde Tam Ekran · Mobilde Kesintisiz Üst Sahne) */}
-      <div className="relative w-full h-[56svh] min-h-[360px] md:h-[calc(100svh-4rem)] md:min-h-[600px] md:max-h-[820px] bg-[#141412]">
+      <div className="relative w-full h-[56svh] min-h-[360px] md:h-[calc(100svh-4rem)] md:min-h-[600px] md:max-h-[820px] bg-[#151513] overflow-hidden">
         {/* Canlı Three.js WebGL Kanvası */}
         <div
           ref={mountRef}
@@ -902,6 +1056,32 @@ export function LiveRoom3DHero({
             cameraView === 'film' ? 'opacity-0 pointer-events-none' : 'opacity-100'
           }`}
         />
+
+        {/* Anlık V-Ray Fotogerçekçi Render Katmanı (3B -> V-Ray -> 3B Kesintisiz Döngü) */}
+        <div
+          ref={vrayMaskRef}
+          onPointerDown={() => pauseLoopForInteraction()}
+          style={{ opacity: 0, clipPath: 'inset(0 100% 0 0)', pointerEvents: 'none' }}
+          title="Canlı 3B sahneye dönmek ve 360° gezmek için tıkla"
+          className="absolute inset-0 z-10 bg-[#151513] overflow-hidden cursor-grab"
+        >
+          <img
+            ref={vrayImgRef}
+            src="/showcase/hero-live3d-vray.jpg"
+            alt="Canlı 3B odanın fotogerçekçi V-Ray render görünümü"
+            className="w-full h-full object-cover object-center select-none will-change-transform"
+          />
+        </div>
+
+        {/* V-Ray Tarama Işını (60fps GPU Tarama Çizgisi) */}
+        <div
+          ref={vrayBeamRef}
+          style={{ opacity: 0, left: '0%' }}
+          className="absolute inset-y-0 z-[15] w-24 -translate-x-1/2 pointer-events-none transition-opacity duration-150"
+        >
+          <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 w-[2px] bg-[#fff4de] shadow-[0_0_24px_4px_rgba(255,212,138,0.95)]" />
+          <div className="absolute inset-0 bg-gradient-to-r from-transparent via-amber-200/35 to-transparent" />
+        </div>
 
         {/* Film Modu: Kesintisiz Tam Ekran Showroom Videosu */}
         <video
@@ -912,41 +1092,48 @@ export function LiveRoom3DHero({
           muted
           playsInline
           preload="auto"
-          className={`absolute inset-0 w-full h-full object-cover object-center transition-opacity duration-700 pointer-events-none select-none ${
+          className={`absolute inset-0 z-[12] w-full h-full object-cover object-center transition-opacity duration-700 pointer-events-none select-none ${
             cameraView === 'film' ? 'opacity-100' : 'opacity-0'
           }`}
         />
 
         {/* Hafif Kenar Degradesi (Sadece Üst Sol Başlık ve Alt Kontrol Şeridinde Okunabilirlik İçin) */}
         <div
-          className="hidden md:block absolute inset-x-0 top-0 h-44 pointer-events-none"
+          className="hidden md:block absolute inset-x-0 top-0 h-44 z-[16] pointer-events-none"
           style={{
-            background: 'linear-gradient(180deg, rgba(12,12,11,0.72) 0%, rgba(12,12,11,0) 100%)',
+            background: 'linear-gradient(180deg, rgba(12,12,11,0.62) 0%, rgba(12,12,11,0) 100%)',
           }}
         />
         <div
-          className="hidden md:block absolute inset-x-0 bottom-0 h-36 pointer-events-none"
+          className="hidden md:block absolute inset-x-0 bottom-0 h-36 z-[16] pointer-events-none"
           style={{
-            background: 'linear-gradient(0deg, rgba(12,12,11,0.84) 0%, rgba(12,12,11,0) 100%)',
+            background: 'linear-gradient(0deg, rgba(12,12,11,0.78) 0%, rgba(12,12,11,0) 100%)',
           }}
         />
 
         {/* MASAÜSTÜ SOL ÜST: Sade Anıtsal Başlık & Ana Aksiyonlar (Her Işıkta %100 Okunaklı Füme Cam Zemin) */}
         <div className="hidden md:flex absolute top-6 left-6 lg:left-10 right-6 lg:right-10 z-20 items-start justify-between gap-6 pointer-events-none">
-          <div className="max-w-sm lg:max-w-[400px] space-y-3 p-5 bg-[#0e0e0d]/85 backdrop-blur-xl border border-white/15 shadow-2xl pointer-events-auto">
-            <p className="text-[11px] font-mono uppercase tracking-[0.22em] text-[#e2c297]">
-              Canlı 3B Oda · 1:1 Gerçek AR
-            </p>
-            <h1 className="font-condensed text-4xl lg:text-[56px] font-extrabold uppercase tracking-[-0.01em] leading-[0.92] text-white">
+          <div className="max-w-sm lg:max-w-[430px] space-y-3 p-5 bg-[#0e0e0d]/85 backdrop-blur-xl border border-white/15 shadow-2xl pointer-events-auto">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[11px] font-mono uppercase tracking-[0.2em] text-[#e2c297]">
+                {loopStage === 'vray'
+                  ? '● 02 · V-RAY RENDER · CANLI DÖNGÜ'
+                  : loopStage === 'scanning'
+                  ? '● V-RAY RENDERLANIYOR...'
+                  : '01 · CANLI 3B ODA · 1:1 AR'}
+              </p>
+            </div>
+            <h1 className="font-condensed text-4xl lg:text-[54px] font-extrabold uppercase tracking-[-0.01em] leading-[0.92] text-white">
               ODAYI CANLI KUR.
               <br />
-              GERÇEKTE 1:1 GÖSTER.
+              ANINDA V-RAY RENDERLA.
             </h1>
             <p className="text-xs lg:text-[13px] text-stone-200 leading-relaxed">
-              Şu an izlediğin oda canlı 3B olarak kuruldu. 360° çevir, ışık ve parkeyi değiştir;
-              herhangi bir mobilyaya tıklayıp <strong className="text-white">birebir aynı ürünü</strong> AR&apos;da aç.
+              Canlı 3B oda saniyeler içinde fotogerçekçi V-Ray render&apos;a dönüşür. İstediğin an
+              360° çevir, parke veya ışık değiştir; mobilyaya tıklayıp{' '}
+              <strong className="text-white">birebir aynı ürünü</strong> AR&apos;da aç.
             </p>
-            <div className="flex items-center gap-2.5 pt-1">
+            <div className="flex flex-wrap items-center gap-2.5 pt-1">
               <a
                 href="/mimari"
                 className="px-4 lg:px-5 py-2.5 lg:py-3 bg-white hover:bg-[#efe9df] text-stone-950 text-xs font-bold uppercase tracking-[0.12em] inline-flex items-center gap-2 transition whitespace-nowrap shadow-lg"
@@ -965,9 +1152,9 @@ export function LiveRoom3DHero({
             </div>
           </div>
 
-          {/* MASAÜSTÜ SAĞ ÜST: Kamera Görünümleri + Ses + Seçili Gerçek Ürün Kartı */}
+          {/* MASAÜSTÜ SAĞ ÜST: Kamera Görünümleri + Anlık V-Ray Döngü + Ses + Seçili Gerçek Ürün Kartı */}
           <div className="flex flex-col items-end gap-3 pointer-events-auto">
-            <div className="flex items-center gap-1.5 bg-stone-950/75 backdrop-blur-md border border-white/15 p-1">
+            <div className="flex items-center gap-1 bg-stone-950/80 backdrop-blur-md border border-white/15 p-1">
               {(
                 [
                   { id: 'diorama' as const, label: '3B Oda', icon: Layers },
@@ -977,16 +1164,18 @@ export function LiveRoom3DHero({
                 ] as const
               ).map((v) => {
                 const Icon = v.icon;
-                const active = cameraView === v.id;
+                const active =
+                  cameraView === v.id && !(v.id === 'diorama' && (loopStage === 'vray' || loopStage === 'scanning'));
                 return (
                   <button
                     key={v.id}
                     type="button"
                     onClick={() => {
                       playModeSwitchSound(soundEnabled);
+                      pauseLoopForInteraction();
                       setCameraView(v.id);
                     }}
-                    className={`px-3 py-1.5 text-[11px] font-mono font-semibold inline-flex items-center gap-1.5 transition whitespace-nowrap ${
+                    className={`px-2.5 lg:px-3 py-1.5 text-[11px] font-mono font-semibold inline-flex items-center gap-1.5 transition whitespace-nowrap ${
                       active ? 'bg-white text-stone-950' : 'text-stone-300 hover:text-white'
                     }`}
                   >
@@ -995,6 +1184,22 @@ export function LiveRoom3DHero({
                   </button>
                 );
               })}
+
+              <button
+                type="button"
+                onClick={() => triggerInstantVrayLoop()}
+                className={`px-2.5 lg:px-3 py-1.5 text-[11px] font-mono font-semibold inline-flex items-center gap-1.5 transition whitespace-nowrap ${
+                  loopStage === 'vray' || loopStage === 'scanning'
+                    ? 'bg-[#d14933] text-white'
+                    : autoLoop && cameraView === 'diorama'
+                    ? 'bg-white/10 text-[#f3cfa0] hover:bg-[#d14933] hover:text-white'
+                    : 'text-stone-300 hover:text-white'
+                }`}
+                title="Odayı anında V-Ray renderla ve 3B ⇄ V-Ray döngüsünü çalıştır"
+              >
+                <Sparkles className="w-3 h-3" />
+                <span>V-Ray</span>
+              </button>
 
               <button
                 type="button"
@@ -1065,9 +1270,9 @@ export function LiveRoom3DHero({
           </div>
         </div>
 
-        {/* MOBİL SAĞ ÜST: Sadece İnce Kamera / Işık Geçişi (Sahneyi Asla Örtmez) */}
+        {/* MOBİL SAĞ ÜST: İnce Kamera / V-Ray Döngü / Işık Geçişi */}
         <div className="md:hidden absolute top-3 left-3 right-3 z-20 flex items-center justify-between gap-2 pointer-events-none">
-          <div className="inline-flex items-center bg-stone-950/80 backdrop-blur-md border border-white/15 p-0.5 pointer-events-auto">
+          <div className="inline-flex items-center bg-stone-950/85 backdrop-blur-md border border-white/15 p-0.5 pointer-events-auto">
             {(
               [
                 { id: 'diorama' as const, label: '3B' },
@@ -1075,30 +1280,48 @@ export function LiveRoom3DHero({
                 { id: 'plan' as const, label: 'Plan' },
                 { id: 'film' as const, label: 'Film' },
               ] as const
-            ).map((v) => (
-              <button
-                key={v.id}
-                type="button"
-                onClick={() => {
-                  playModeSwitchSound(soundEnabled);
-                  setCameraView(v.id);
-                }}
-                className={`px-2.5 py-1 text-[10px] font-mono font-semibold transition ${
-                  cameraView === v.id ? 'bg-white text-stone-950' : 'text-stone-300'
-                }`}
-              >
-                {v.label}
-              </button>
-            ))}
+            ).map((v) => {
+              const active =
+                cameraView === v.id && !(v.id === 'diorama' && (loopStage === 'vray' || loopStage === 'scanning'));
+              return (
+                <button
+                  key={v.id}
+                  type="button"
+                  onClick={() => {
+                    playModeSwitchSound(soundEnabled);
+                    pauseLoopForInteraction();
+                    setCameraView(v.id);
+                  }}
+                  className={`px-2 py-1 text-[10px] font-mono font-semibold transition ${
+                    active ? 'bg-white text-stone-950' : 'text-stone-300'
+                  }`}
+                >
+                  {v.label}
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => triggerInstantVrayLoop()}
+              className={`px-2 py-1 text-[10px] font-mono font-semibold inline-flex items-center gap-1 transition ${
+                loopStage === 'vray' || loopStage === 'scanning'
+                  ? 'bg-[#d14933] text-white'
+                  : 'text-[#f3cfa0]'
+              }`}
+            >
+              <Sparkles className="w-2.5 h-2.5" />
+              <span>V-Ray</span>
+            </button>
           </div>
 
           <button
             type="button"
             onClick={() => {
               playModeSwitchSound(soundEnabled);
+              pauseLoopForInteraction();
               setMood((m) => (m === 'day' ? 'evening' : 'day'));
             }}
-            className="px-2.5 py-1.5 bg-stone-950/80 backdrop-blur-md border border-white/15 text-[10px] font-mono text-white inline-flex items-center gap-1 pointer-events-auto"
+            className="px-2.5 py-1.5 bg-stone-950/85 backdrop-blur-md border border-white/15 text-[10px] font-mono text-white inline-flex items-center gap-1 pointer-events-auto"
           >
             {mood === 'day' ? (
               <>
@@ -1130,6 +1353,7 @@ export function LiveRoom3DHero({
                 type="button"
                 onClick={() => {
                   playModeSwitchSound(soundEnabled);
+                  pauseLoopForInteraction();
                   setMood('day');
                 }}
                 className={`px-2.5 py-1 text-[11px] font-mono inline-flex items-center gap-1.5 transition whitespace-nowrap ${
@@ -1145,6 +1369,7 @@ export function LiveRoom3DHero({
                 type="button"
                 onClick={() => {
                   playModeSwitchSound(soundEnabled);
+                  pauseLoopForInteraction();
                   setMood('evening');
                 }}
                 className={`px-2.5 py-1 text-[11px] font-mono inline-flex items-center gap-1.5 transition whitespace-nowrap ${
@@ -1171,6 +1396,7 @@ export function LiveRoom3DHero({
                     type="button"
                     onClick={() => {
                       playPinClickSound(soundEnabled);
+                      pauseLoopForInteraction();
                       setFloorFinish(fKey);
                     }}
                     className={`px-2 py-1 text-[11px] font-mono inline-flex items-center gap-1.5 border transition whitespace-nowrap ${
@@ -1220,10 +1446,14 @@ export function LiveRoom3DHero({
       <div className="md:hidden bg-[#111110] border-t border-white/10 px-4 py-5 space-y-4">
         <div className="space-y-1.5">
           <p className="text-[10px] font-mono uppercase tracking-[0.2em] text-[#e2c297]">
-            360° Parmağınla Çevir · Ürüne Dokun
+            {loopStage === 'vray'
+              ? '● V-RAY RENDER · CANLI DÖNGÜ'
+              : loopStage === 'scanning'
+              ? '● V-RAY RENDERLANIYOR...'
+              : '360° ÇEVİR · ANINDA V-RAY RENDER'}
           </p>
           <h1 className="font-condensed text-4xl font-extrabold uppercase leading-[0.94] text-white">
-            ODAYI CANLI KUR. GERÇEKTE 1:1 GÖSTER.
+            ODAYI CANLI KUR. ANINDA V-RAY RENDERLA.
           </h1>
         </div>
 
@@ -1238,6 +1468,7 @@ export function LiveRoom3DHero({
                 type="button"
                 onClick={() => {
                   playPinClickSound(soundEnabled);
+                  pauseLoopForInteraction();
                   setFloorFinish(fKey);
                 }}
                 className={`px-2.5 py-1.5 text-[11px] font-mono inline-flex items-center gap-1.5 border whitespace-nowrap shrink-0 ${
