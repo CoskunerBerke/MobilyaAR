@@ -389,11 +389,16 @@ export function LiveRoom3DHero({
 
     const width = Math.max(1, container.clientWidth);
     const height = Math.max(1, container.clientHeight);
-    const camera = new THREE.PerspectiveCamera(width < 768 ? 45 : 38, width / height, 0.1, 55);
+    const initAspect = width / height;
+    const initFov = initAspect < 1.15 ? 58 : initAspect < 1.48 ? 48 : 38;
+    const camera = new THREE.PerspectiveCamera(initFov, initAspect, 0.1, 55);
     camera.position.set(...CAMERA_PRESETS.diorama.pos);
 
     renderer.setPixelRatio(perf.maxDpr);
-    renderer.setSize(width, height);
+    renderer.setSize(width, height, false);
+    renderer.domElement.style.width = '100%';
+    renderer.domElement.style.height = '100%';
+    renderer.domElement.style.display = 'block';
     // CRITICAL PERF: Bake shadows on-demand instead of re-rendering 2048x2048 shadow pass 60x/sec!
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type =
@@ -893,10 +898,11 @@ export function LiveRoom3DHero({
         if (!container || cancelled) return;
         const w = Math.max(1, container.clientWidth);
         const h = Math.max(1, container.clientHeight);
-        camera.aspect = w / h;
-        camera.fov = w < 768 ? 45 : 38;
+        const aspect = w / h;
+        camera.aspect = aspect;
+        camera.fov = aspect < 1.15 ? 58 : aspect < 1.48 ? 48 : 38;
         camera.updateProjectionMatrix();
-        renderer.setSize(w, h);
+        renderer.setSize(w, h, false);
       });
     });
     ro.observe(container);
@@ -1235,7 +1241,7 @@ export function LiveRoom3DHero({
 
         {/* MASAÜSTÜ & YATAY iPAD / TV (lg+): Sade Füme Başlık Kartı (0 backdrop-blur Maliyeti!) */}
         <div className="hidden lg:flex absolute top-6 left-8 xl:left-10 right-8 xl:right-10 z-20 items-start justify-between gap-6 pointer-events-none">
-          <div className="max-w-[390px] xl:max-w-[430px] space-y-3 p-5 bg-[#0e0e0d]/92 border border-white/15 shadow-2xl pointer-events-auto">
+          <div className="max-w-[390px] xl:max-w-[430px] space-y-3 p-5 bg-[#0e0e0d]/90 border border-white/15 shadow-2xl pointer-events-auto">
             <p className="text-[11px] font-mono uppercase tracking-[0.2em] text-[#e2c297]">
               {loopStage === 'vray'
                 ? '● 02 · V-RAY RENDER · CANLI DÖNGÜ'
@@ -1274,7 +1280,7 @@ export function LiveRoom3DHero({
 
           {/* SAĞ ÜST: Kamera Görünümleri + V-Ray + Ses + Seçili Gerçek Ürün Kartı */}
           <div className="flex flex-col items-end gap-3 pointer-events-auto">
-            <div className="flex items-center gap-1 bg-[#0e0e0d]/92 border border-white/15 p-1">
+            <div className="flex items-center gap-1 bg-[#0e0e0d]/90 border border-white/15 p-1">
               {(
                 [
                   { id: 'diorama' as const, label: '3B Oda', icon: Layers },
@@ -1467,7 +1473,7 @@ export function LiveRoom3DHero({
 
         {/* MASAÜSTÜ & YATAY iPAD / TV ALT KONTROL DOCK'U */}
         <div className="hidden lg:flex absolute inset-x-0 bottom-4 px-8 xl:px-10 z-20 items-end justify-between gap-3 pointer-events-none">
-          <div className="flex items-center gap-2 bg-[#0e0e0d]/92 border border-white/15 px-2.5 py-1.5 pointer-events-auto shrink-0">
+          <div className="flex items-center gap-2 bg-[#0e0e0d]/90 border border-white/15 px-2.5 py-1.5 pointer-events-auto shrink-0">
             <div className="inline-flex items-center border-r border-white/15 pr-2 gap-1">
               <button
                 type="button"
@@ -1536,7 +1542,7 @@ export function LiveRoom3DHero({
             </div>
           </div>
 
-          <div className="flex items-center gap-1 bg-[#0e0e0d]/92 border border-white/15 px-2.5 py-1.5 pointer-events-auto shrink-0">
+          <div className="flex items-center gap-1 bg-[#0e0e0d]/90 border border-white/15 px-2.5 py-1.5 pointer-events-auto shrink-0">
             <span className="text-[10px] font-mono uppercase text-stone-400 pr-1.5 hidden xl:inline whitespace-nowrap">
               {assemblyDone ? '1:1 AR Ürünler:' : 'Kuruluyor:'}
             </span>

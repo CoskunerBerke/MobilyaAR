@@ -752,7 +752,7 @@ export function App() {
   return (
     <div className="min-h-screen bg-[#faf8f4] text-stone-950 overflow-x-clip pb-20 md:pb-0">
       {/* Üst Menü — Sade, Tek Satır, 0 GPU Blur Maliyeti, Telefon / iPad / TV / Masaüstü Uyumlu */}
-      <header className="h-16 border-b border-white/10 px-4 lg:px-10 flex items-center justify-between gap-4 sticky top-0 bg-[#0b0b0a]/98 text-white z-30">
+      <header className="h-16 border-b border-white/10 px-4 lg:px-10 flex items-center justify-between gap-4 sticky top-0 bg-[#0b0b0a] text-white z-30">
         <a href="#" className="flex items-center gap-2.5 whitespace-nowrap shrink-0">
           <svg
             width="24"
@@ -1903,7 +1903,7 @@ export function App() {
       </footer>
 
       {/* Mobil Hızlı Erişim Çubuğu (iPhone safe-area uyumlu · 0 GPU blur) */}
-      <div className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/98 border-t border-stone-200 px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] flex items-center gap-2">
+      <div className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-stone-200 px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] flex items-center gap-2 shadow-[0_-4px_20px_rgba(0,0,0,0.08)]">
         <a
           href="/mimari"
           className="flex-1 py-2.5 text-center bg-stone-950 text-white text-xs font-bold whitespace-nowrap"
