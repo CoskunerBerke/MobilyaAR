@@ -1,4 +1,3 @@
-import { normalizeGlbArrayBufferToMetricCm } from './cadImport';
 import type { ActiveAiEngine, RunpodGpuTierId } from './membership';
 
 export interface Product3DServerConfig {
@@ -91,6 +90,7 @@ export async function fetchAndNormalizeRemoteGlb(
     throw new Error(`3B model indirilemedi (${r.status})`);
   }
   const rawBuf = await r.arrayBuffer();
+  const { normalizeGlbArrayBufferToMetricCm } = await import('./cadImport');
   const normalized = await normalizeGlbArrayBufferToMetricCm(rawBuf, dims);
   const blobUrl = URL.createObjectURL(
     new Blob([normalized.glbBuffer], { type: 'model/gltf-binary' })
@@ -233,6 +233,7 @@ export async function generateFurniture3DServerless(
     rawBuf = await proxyRes.arrayBuffer();
   }
 
+  const { normalizeGlbArrayBufferToMetricCm } = await import('./cadImport');
   const normalized = await normalizeGlbArrayBufferToMetricCm(rawBuf!, {
     widthCm: req.widthCm,
     depthCm: req.depthCm,

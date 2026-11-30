@@ -42,7 +42,7 @@ import {
   saveProductToCloudStorage,
   type CloudStorageConfig,
 } from './lib/storageClient';
-import { LiveRoom3DHero } from './components/LiveRoom3DHero';
+import { FullRoomCinemaHero } from './components/FullRoomCinemaHero';
 
 // Lazy-load ProductPage (+ @google/model-viewer & RoomPlanner3D) so landing page loads ultra-fast on phones, iPads & Smart TVs!
 const ProductPage = lazy(() =>
@@ -816,15 +816,11 @@ export function App() {
         </div>
       </header>
 
-      {/* BÖLÜM 01: TAM EKRAN CANLI THREE.JS 3B ODA KURULUMU (360° GEZ + BİREBİR GERÇEK AR) */}
-      <LiveRoom3DHero
+      {/* BÖLÜM 01: GÖZ HİZASINDAN TAM EKRAN GERÇEK ODA DÖNÜŞÜMÜ (Boş Oda -> Yerleşim -> Bitmiş Hali -> Canlı Gezinti) */}
+      <FullRoomCinemaHero
         onStartLiveAR={(productId) => {
           const target = products.find((p) => p.id === productId) || stageProduct;
           setActiveState({ product: target, mode: 'ar' });
-        }}
-        onStartPlanner={(productId) => {
-          const target = products.find((p) => p.id === productId) || stageProduct;
-          setActiveState({ product: target, mode: 'planner', studioPreset: 'living' });
         }}
         onOpenBuilder={() => {
           setGenMsg(null);
