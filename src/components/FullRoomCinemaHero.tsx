@@ -274,7 +274,6 @@ export function FullRoomCinemaHero({
           <img
             src="/showcase/hero-raw-shell.jpg"
             alt="Tasarım öncesi ham duvarları ve gün ışığıyla boş salon"
-            fetchPriority="high"
             decoding="async"
             className="absolute inset-0 w-full h-full object-cover object-[58%_54%]"
           />
@@ -302,7 +301,6 @@ export function FullRoomCinemaHero({
             <img
               src="/rooms/hero-luxury-showroom.jpg"
               alt="Meşe parke, bukle L-koltuk ve doğal ışıkla tamamlanmış lüks salon"
-              fetchPriority="high"
               decoding="async"
               className="w-full h-full object-cover object-[58%_54%]"
             />

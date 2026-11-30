@@ -44,7 +44,7 @@
   ],
   "rewrites": [
     {
-      "source": "/((?!api/|models/|ikea-thumbs/|rooms/|runpod/|assets/).*)",
+      "source": "/((?!api/|models/|ikea-thumbs/|rooms/|showcase/|runpod/|assets/).*)",
       "destination": "/index.html"
     }
   ]
