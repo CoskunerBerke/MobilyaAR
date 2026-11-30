@@ -227,7 +227,7 @@ export function LiveRoom3DHero({
     stateRef.current.camTransitioning = true;
     stateRef.current.userInteracted = false;
     if (controlsRef.current) {
-      controlsRef.current.autoRotate = preset.autoRotate;
+      controlsRef.current.autoRotate = false;
     }
   }, [cameraView]);
 
@@ -296,8 +296,7 @@ export function LiveRoom3DHero({
     controls.enableDamping = true;
     controls.dampingFactor = 0.06;
     controls.enablePan = false;
-    controls.autoRotate = true;
-    controls.autoRotateSpeed = 0.42;
+    controls.autoRotate = false;
     controls.minDistance = 2.6;
     controls.maxDistance = 10.5;
     controls.minPolarAngle = 0.22;
@@ -837,7 +836,7 @@ export function LiveRoom3DHero({
       windowGlowMat.opacity += ((isEvening ? 0.03 : 0.16) - windowGlowMat.opacity) * 0.06;
       renderer.toneMappingExposure += ((isEvening ? 0.86 : 1.08) - renderer.toneMappingExposure) * 0.06;
 
-      // 6. Smooth camera transitions between presets
+      // 6. Smooth camera transitions & gentle open-corner cinematic showcase sway (never clips behind walls!)
       if (stateRef.current.camTransitioning && !stateRef.current.userInteracted) {
         camera.position.lerp(stateRef.current.camGoalPos, 0.07);
         controls.target.lerp(stateRef.current.camGoalTarget, 0.08);
@@ -847,6 +846,18 @@ export function LiveRoom3DHero({
         ) {
           stateRef.current.camTransitioning = false;
         }
+      } else if (
+        stateRef.current.cameraView === 'diorama' &&
+        !stateRef.current.userInteracted
+      ) {
+        const swayAngle = 0.72 + Math.sin(elapsedSec * 0.26) * 0.36;
+        const radius = 6.85;
+        const desiredX = Math.sin(swayAngle) * radius;
+        const desiredZ = Math.cos(swayAngle) * radius;
+        const desiredY = 3.32 + Math.sin(elapsedSec * 0.18) * 0.18;
+        camera.position.x += (desiredX - camera.position.x) * 0.025;
+        camera.position.y += (desiredY - camera.position.y) * 0.025;
+        camera.position.z += (desiredZ - camera.position.z) * 0.025;
       }
 
       controls.update();
@@ -920,9 +931,9 @@ export function LiveRoom3DHero({
           }}
         />
 
-        {/* MASAÜSTÜ SOL ÜST: Sade Anıtsal Başlık & Ana Aksiyonlar (Her Işıkta %100 Okunaklı Cam Zemin) */}
+        {/* MASAÜSTÜ SOL ÜST: Sade Anıtsal Başlık & Ana Aksiyonlar (Her Işıkta %100 Okunaklı Füme Cam Zemin) */}
         <div className="hidden md:flex absolute top-6 left-6 lg:left-10 right-6 lg:right-10 z-20 items-start justify-between gap-6 pointer-events-none">
-          <div className="max-w-sm lg:max-w-[420px] space-y-3 p-5 bg-stone-950/62 backdrop-blur-md border border-white/12 shadow-2xl pointer-events-auto">
+          <div className="max-w-sm lg:max-w-[400px] space-y-3 p-5 bg-[#0e0e0d]/85 backdrop-blur-xl border border-white/15 shadow-2xl pointer-events-auto">
             <p className="text-[11px] font-mono uppercase tracking-[0.22em] text-[#e2c297]">
               Canlı 3B Oda · 1:1 Gerçek AR
             </p>
