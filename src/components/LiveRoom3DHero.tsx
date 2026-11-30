@@ -1,10 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { ArrowRight, ArrowUpRight, Camera, X } from 'lucide-react';
-import { PRODUCTS, type Product } from '../lib/products';
+import { ArrowRight, ArrowUpRight } from 'lucide-react';
+import { PRODUCTS } from '../lib/products';
 import { createFloorTexture, createWallTexture, createWovenRugTexture } from '../architect/textures';
 import { buildContactShadow } from '../lib/contactShadow';
 import { preparePhotorealMaterial } from '../lib/roomRendering';
@@ -21,15 +20,11 @@ interface ShowcasePieceSpec {
   dropDelaySec: number;
 }
 
-/**
- * 4 REAL catalog .GLB models placed in our 5.6m × 4.6m architectural living room.
- * Clicking any piece directly opens THAT EXACT real product in phone camera AR.
- */
 const SHOWCASE_PIECES: ShowcasePieceSpec[] = [
-  { productId: 'ikea-morabo-chaise', x: -0.55, z: -1.32, rotY: 0, dropDelaySec: 0.55 },
-  { productId: 'ikea-stockholm-coffee', x: -0.25, z: 0.52, rotY: 0, dropDelaySec: 0.85 },
-  { productId: 'hasagac-lilac-sandalye', x: 1.5, z: 0.84, rotY: -Math.PI * 0.72, dropDelaySec: 1.1 },
-  { productId: 'ikea-strandmon-chair', x: 1.72, z: -0.8, rotY: -Math.PI * 0.36, dropDelaySec: 1.35 },
+  { productId: 'ikea-morabo-chaise', x: -0.55, z: -1.32, rotY: 0, dropDelaySec: 0.5 },
+  { productId: 'ikea-stockholm-coffee', x: -0.25, z: 0.52, rotY: 0, dropDelaySec: 0.8 },
+  { productId: 'hasagac-lilac-sandalye', x: 1.5, z: 0.84, rotY: -Math.PI * 0.72, dropDelaySec: 1.05 },
+  { productId: 'ikea-strandmon-chair', x: 1.72, z: -0.8, rotY: -Math.PI * 0.36, dropDelaySec: 1.3 },
 ];
 
 const FLOOR_SPECS: Record<
@@ -67,18 +62,13 @@ const STORY_STEPS: Array<{
   },
 ];
 
-const DIORAMA_CAM_POS: [number, number, number] = [4.85, 3.65, 5.55];
-const DIORAMA_CAM_TARGET: [number, number, number] = [-0.05, 0.82, -0.25];
+const DIORAMA_CAM_POS = new THREE.Vector3(4.85, 3.65, 5.55);
+const DIORAMA_CAM_TARGET = new THREE.Vector3(-0.05, 0.82, -0.25);
 const ROOM_W = 5.6;
 const ROOM_D = 4.6;
 const WALL_H = 2.95;
 
-// Fully automatic, effortless 13.5-second continuous story loop (zero buttons required!)
-// 0.0 - 3.6s: Step 01 (Room & furniture build live in 3D)
-// 3.6 - 7.4s: Step 02 (Auto floor swap Oak -> Walnut -> Travertine -> Oak + Evening glow -> Daylight)
-// 7.4 - 8.7s: Luminous golden scan sweep (3D -> Real-photo finish)
-// 8.7 - 12.6s: Step 03 (Photorealistic finished room hold)
-// 12.6 - 13.5s: Silky return wipe back to Step 01 (re-runs smoothly forever!)
+// Continuous, unstoppable 13.5-second architectural showcase loop (strictly non-interactive)
 const T_BUILD_END = 3.6;
 const T_CUSTOMIZE_END = 7.4;
 const T_SCAN_END = 8.7;
@@ -110,7 +100,6 @@ interface LiveRoom3DHeroProps {
 
 export function LiveRoom3DHero({
   onStartLiveAR,
-  onStartPlanner,
   onOpenBuilder,
 }: LiveRoom3DHeroProps) {
   const sectionRef = useRef<HTMLElement | null>(null);
@@ -123,31 +112,18 @@ export function LiveRoom3DHero({
   const perf = useMemo(() => detectDevicePerf(), []);
 
   const [activeStep, setActiveStep] = useState<StoryStep>('build');
-  const [selectedProductId, setSelectedProductId] = useState<string | null>(null);
   const [webglFallback, setWebglFallback] = useState(false);
-
-  const selectedProduct: Product | null = selectedProductId
-    ? PRODUCTS.find((p) => p.id === selectedProductId) || null
-    : null;
 
   const stateRef = useRef({
     isInView: true,
     isTabVisible: true,
-    userOrbitingUntilMs: 0,
-    selectedProductId: null as string | null,
     activeFloor: 'oak' as FloorFinish,
     lastStep: 'build' as StoryStep,
     loopOriginMs: 0,
     shadowDirty: true,
-    camGoalPos: new THREE.Vector3(...DIORAMA_CAM_POS),
-    camGoalTarget: new THREE.Vector3(...DIORAMA_CAM_TARGET),
   });
 
-  useEffect(() => {
-    stateRef.current.selectedProductId = selectedProductId;
-  }, [selectedProductId]);
-
-  // Pause WebGL automatically when scrolled offscreen or when tab is hidden (0% background GPU burn)
+  // Pause WebGL only when scrolled offscreen or browser tab is hidden (0% background GPU burn)
   useEffect(() => {
     const el = sectionRef.current;
     const onVisChange = () => {
@@ -173,7 +149,7 @@ export function LiveRoom3DHero({
     };
   }, []);
 
-  // Initialize self-running, zero-lag Three.js 3D story loop
+  // Initialize 100% passive, unstoppable Three.js continuous cinema loop
   useEffect(() => {
     const container = mountRef.current;
     if (!container) return;
@@ -201,13 +177,15 @@ export function LiveRoom3DHero({
     const initAspect = width / height;
     const initFov = initAspect < 1.15 ? 58 : initAspect < 1.48 ? 48 : 38;
     const camera = new THREE.PerspectiveCamera(initFov, initAspect, 0.1, 55);
-    camera.position.set(...DIORAMA_CAM_POS);
+    camera.position.copy(DIORAMA_CAM_POS);
+    camera.lookAt(DIORAMA_CAM_TARGET);
 
     renderer.setPixelRatio(perf.maxDpr);
     renderer.setSize(width, height, false);
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
     renderer.domElement.style.display = 'block';
+    renderer.domElement.style.pointerEvents = 'none';
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type =
       perf.tier === 'low' ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap;
@@ -232,23 +210,6 @@ export function LiveRoom3DHero({
       envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
       scene.environment = envTex;
     }
-
-    const controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = true;
-    controls.dampingFactor = 0.07;
-    controls.enablePan = false;
-    controls.enableZoom = false; // Keeps page wheel scrolling silky and never traps scroll!
-    controls.autoRotate = false;
-    controls.minPolarAngle = 0.28;
-    controls.maxPolarAngle = Math.PI * 0.47;
-    controls.target.set(...DIORAMA_CAM_TARGET);
-    controls.update();
-
-    const onControlStart = () => {
-      // Let curious visitors spin for 5s, then resume the self-running loop seamlessly
-      stateRef.current.userOrbitingUntilMs = performance.now() + 5000;
-    };
-    controls.addEventListener('start', onControlStart);
 
     // Lighting rig
     const hemi = new THREE.HemisphereLight('#fff8ee', '#302b25', perf.useEnvMap ? 0.92 : 1.15);
@@ -288,7 +249,6 @@ export function LiveRoom3DHero({
     studioGround.position.y = -0.22;
     scene.add(studioGround);
 
-    // Pre-generate all 3 PBR floor textures once so auto-swapping during Step 02 is 0ms!
     const floorTextures: Record<FloorFinish, THREE.CanvasTexture> = {
       oak: createFloorTexture(FLOOR_SPECS.oak.kind, FLOOR_SPECS.oak.hex, ROOM_W, ROOM_D),
       walnut: createFloorTexture(FLOOR_SPECS.walnut.kind, FLOOR_SPECS.walnut.hex, ROOM_W, ROOM_D),
@@ -372,7 +332,6 @@ export function LiveRoom3DHero({
     rightFelt.position.set(1.24, WALL_H / 2 - 0.04, -ROOM_D / 2 + 0.01);
     wallsGroup.add(rightFelt);
 
-    // 28 walnut acoustic slats rendered in 1 draw call via InstancedMesh
     const slatGeo = new THREE.BoxGeometry(0.036, WALL_H - 0.18, 0.036);
     const slatsInstanced = new THREE.InstancedMesh(slatGeo, slatMat, 28);
     const dummy = new THREE.Object3D();
@@ -501,16 +460,12 @@ export function LiveRoom3DHero({
     rugMesh.receiveShadow = true;
     roomGroup.add(rugMesh);
 
-    // Staggered loading of the 4 real catalog .GLB models + low-poly hit proxies
+    // Staggered loading of 4 real catalog .GLB models
     const itemsRoot = new THREE.Group();
     roomGroup.add(itemsRoot);
 
-    const hitProxies: THREE.Mesh[] = [];
-    const hitProxyMat = new THREE.MeshBasicMaterial({ visible: false });
-
     interface MountedPiece {
       spec: ShowcasePieceSpec;
-      product: Product;
       root: THREE.Group;
       settledCycle: number;
     }
@@ -539,9 +494,7 @@ export function LiveRoom3DHero({
 
           const box = new THREE.Box3().setFromObject(wrap);
           const center = new THREE.Vector3();
-          const size = new THREE.Vector3();
           box.getCenter(center);
-          box.getSize(size);
           gltf.scene.position.x -= center.x;
           gltf.scene.position.y -= box.min.y;
           gltf.scene.position.z -= center.z;
@@ -565,21 +518,7 @@ export function LiveRoom3DHero({
           });
 
           const pieceRoot = new THREE.Group();
-          pieceRoot.userData.productId = product.id;
           pieceRoot.add(wrap);
-
-          const proxy = new THREE.Mesh(
-            new THREE.BoxGeometry(
-              Math.max(0.4, size.x),
-              Math.max(0.35, size.y),
-              Math.max(0.4, size.z)
-            ),
-            hitProxyMat
-          );
-          proxy.position.y = Math.max(0.35, size.y) / 2;
-          proxy.userData.productId = product.id;
-          pieceRoot.add(proxy);
-          hitProxies.push(proxy);
 
           try {
             const shadow = buildContactShadow(wrap);
@@ -592,12 +531,7 @@ export function LiveRoom3DHero({
           pieceRoot.rotation.y = spec.rotY;
           itemsRoot.add(pieceRoot);
 
-          mountedPieces.push({
-            spec,
-            product,
-            root: pieceRoot,
-            settledCycle: -1,
-          });
+          mountedPieces.push({ spec, root: pieceRoot, settledCycle: -1 });
           stateRef.current.shadowDirty = true;
 
           loadTimers.push(window.setTimeout(() => loadPieceAtIndex(index + 1), 90));
@@ -610,45 +544,6 @@ export function LiveRoom3DHero({
     };
 
     loadTimers.push(window.setTimeout(() => loadPieceAtIndex(0), 60));
-
-    // Optional direct click on a 3D piece -> opens its exact real-size phone camera card
-    const raycaster = new THREE.Raycaster();
-    const pointerNdc = new THREE.Vector2();
-    let downX = 0;
-    let downY = 0;
-
-    const pickProductAt = (clientX: number, clientY: number): string | null => {
-      if (hitProxies.length === 0) return null;
-      const rect = renderer.domElement.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return null;
-      pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
-      pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
-      raycaster.setFromCamera(pointerNdc, camera);
-      const hits = raycaster.intersectObjects(hitProxies, false);
-      if (hits.length > 0 && typeof hits[0].object.userData?.productId === 'string') {
-        return hits[0].object.userData.productId as string;
-      }
-      return null;
-    };
-
-    const onPointerDown = (ev: PointerEvent) => {
-      downX = ev.clientX;
-      downY = ev.clientY;
-    };
-
-    const onPointerUp = (ev: PointerEvent) => {
-      const dist = Math.hypot(ev.clientX - downX, ev.clientY - downY);
-      if (dist > 8) return;
-      const hitId = pickProductAt(ev.clientX, ev.clientY);
-      if (hitId) {
-        setSelectedProductId((prev) => (prev === hitId ? null : hitId));
-      } else {
-        setSelectedProductId(null);
-      }
-    };
-
-    renderer.domElement.addEventListener('pointerdown', onPointerDown);
-    renderer.domElement.addEventListener('pointerup', onPointerUp);
 
     let resizeRaf = 0;
     const ro = new ResizeObserver(() => {
@@ -688,10 +583,7 @@ export function LiveRoom3DHero({
       const totalSec = Math.max(0, (now - stateRef.current.loopOriginMs) / 1000);
       const cycleIndex = Math.floor(totalSec / T_LOOP_TOTAL);
       const loopT = totalSec % T_LOOP_TOTAL;
-      const userBusy =
-        now < stateRef.current.userOrbitingUntilMs || Boolean(stateRef.current.selectedProductId);
 
-      // Determine active story step & progress bars (0-100% smoothly at 60fps with 0 React re-renders)
       let step: StoryStep = 'build';
       let p0 = 0;
       let p1 = 0;
@@ -702,14 +594,7 @@ export function LiveRoom3DHero({
       let desiredFloor: FloorFinish = 'oak';
       let isEvening = false;
 
-      if (userBusy) {
-        step = 'build';
-        p0 = 100;
-        p1 = 0;
-        p2 = 0;
-        revealPct = 0;
-        beamVisible = false;
-      } else if (loopT < T_BUILD_END) {
+      if (loopT < T_BUILD_END) {
         step = 'build';
         p0 = (loopT / T_BUILD_END) * 100;
         desiredFloor = 'oak';
@@ -719,7 +604,6 @@ export function LiveRoom3DHero({
         p0 = 100;
         const cT = (loopT - T_BUILD_END) / (T_CUSTOMIZE_END - T_BUILD_END);
         p1 = cT * 100;
-        // Automatically showcase floor + evening lamp change so visitor sees it with ZERO clicks!
         if (cT < 0.34) {
           desiredFloor = 'walnut';
           isEvening = false;
@@ -769,7 +653,6 @@ export function LiveRoom3DHero({
         if (el) el.style.width = `${Math.max(0, Math.min(100, barVals[i])).toFixed(1)}%`;
       }
 
-      // Swap PBR floor texture seamlessly with 0ms cache hit
       if (desiredFloor !== stateRef.current.activeFloor) {
         stateRef.current.activeFloor = desiredFloor;
         floorMat.map = floorTextures[desiredFloor];
@@ -777,7 +660,6 @@ export function LiveRoom3DHero({
         floorMat.needsUpdate = true;
       }
 
-      // Apply photorealistic reveal overlay & scanline beam
       const maskEl = photoMaskRef.current;
       if (maskEl) {
         if (revealPct <= 0.1) {
@@ -800,37 +682,35 @@ export function LiveRoom3DHero({
         }
       }
 
-      // Skip GPU WebGL render completely while the finished room photograph covers 100% of frame!
       if (revealPct >= 99.8) {
         return;
       }
 
-      // Animate room & furniture building smoothly at the start of every loop cycle!
-      const buildClock = userBusy ? 10 : loopT;
-      const slabT = easeOutCubic(buildClock / 0.42);
+      // Smooth architectural room & furniture assembly at the start of every cycle
+      const slabT = easeOutCubic(loopT / 0.42);
       slabGroup.scale.set(0.94 + 0.06 * slabT, 1, 0.94 + 0.06 * slabT);
-      slabGroup.position.y = (1 - slabT) * -0.25;
+      slabGroup.position.y = (1 - slabT) * -0.24;
 
-      const wallT = easeOutCubic((buildClock - 0.14) / 0.58);
+      const wallT = easeOutCubic((loopT - 0.14) / 0.56);
       wallsGroup.scale.y = Math.max(0.001, wallT);
       wallsGroup.visible = wallT > 0.01;
 
-      const rugT = easeOutCubic((buildClock - 0.42) / 0.36);
+      const rugT = easeOutCubic((loopT - 0.4) / 0.35);
       rugMesh.scale.set(Math.max(0.001, rugT), 1, Math.max(0.001, rugT));
       rugMesh.visible = rugT > 0.01;
 
-      const lampT = easeOutBack((buildClock - 0.65) / 0.45);
+      const lampT = easeOutBack((loopT - 0.62) / 0.44);
       lampGroup.scale.setScalar(Math.max(0.001, Math.min(1, lampT)));
-      lampGroup.position.y = (1 - Math.min(1, Math.max(0, lampT))) * 0.55;
-      lampGroup.visible = buildClock > 0.65;
+      lampGroup.position.y = (1 - Math.min(1, Math.max(0, lampT))) * 0.52;
+      lampGroup.visible = loopT > 0.62;
 
       let anyMoving = wallT < 0.99 || lampT < 0.99;
       for (const mp of mountedPieces) {
-        const rawT = (buildClock - mp.spec.dropDelaySec) / 0.55;
+        const rawT = (loopT - mp.spec.dropDelaySec) / 0.55;
         const dropT = easeOutCubic(rawT);
         const scaleT = easeOutBack(rawT);
         mp.root.visible = rawT > 0;
-        mp.root.position.y = (1 - dropT) * 0.95;
+        mp.root.position.y = (1 - dropT) * 0.92;
         mp.root.scale.setScalar(Math.max(0.001, Math.min(1, scaleT)));
         if (rawT < 1.05) {
           anyMoving = true;
@@ -840,7 +720,6 @@ export function LiveRoom3DHero({
         }
       }
 
-      // Bake shadow map only while furniture drops (throttled ~90ms) -> 0ms shadow cost afterwards
       if ((anyMoving && now - lastShadowBakeMs > 90) || stateRef.current.shadowDirty) {
         renderer.shadowMap.needsUpdate = true;
         stateRef.current.shadowDirty = false;
@@ -863,23 +742,19 @@ export function LiveRoom3DHero({
       windowGlowMat.opacity += ((isEvening ? 0.03 : 0.16) - windowGlowMat.opacity) * 0.08;
       renderer.toneMappingExposure += ((isEvening ? 0.86 : 1.08) - renderer.toneMappingExposure) * 0.08;
 
-      // Smooth open-corner sway, locking cleanly to the exact photo camera before Step 03 sweep
-      if (!userBusy) {
-        const alignForPhoto = loopT > T_CUSTOMIZE_END - 1.1;
-        if (alignForPhoto || perf.prefersReducedMotion) {
-          camera.position.lerp(stateRef.current.camGoalPos, 0.09);
-          controls.target.lerp(stateRef.current.camGoalTarget, 0.1);
-        } else {
-          const swayAngle = 0.72 + Math.sin(loopT * 0.55) * 0.14;
-          const radius = 7.36;
-          camera.position.x += (Math.sin(swayAngle) * radius - camera.position.x) * 0.035;
-          camera.position.y += (3.65 + Math.sin(loopT * 0.4) * 0.08 - camera.position.y) * 0.035;
-          camera.position.z += (Math.cos(swayAngle) * radius - camera.position.z) * 0.035;
-          controls.target.lerp(stateRef.current.camGoalTarget, 0.08);
-        }
+      // Pure choreographed cinema camera (never interrupted by touch/mouse!)
+      const alignForPhoto = loopT > T_CUSTOMIZE_END - 1.1;
+      if (alignForPhoto || perf.prefersReducedMotion) {
+        camera.position.lerp(DIORAMA_CAM_POS, 0.09);
+      } else {
+        const swayAngle = 0.72 + Math.sin(loopT * 0.55) * 0.13;
+        const radius = 7.36;
+        camera.position.x += (Math.sin(swayAngle) * radius - camera.position.x) * 0.035;
+        camera.position.y += (3.65 + Math.sin(loopT * 0.4) * 0.08 - camera.position.y) * 0.035;
+        camera.position.z += (Math.cos(swayAngle) * radius - camera.position.z) * 0.035;
       }
+      camera.lookAt(DIORAMA_CAM_TARGET);
 
-      controls.update();
       renderer.render(scene, camera);
     };
 
@@ -891,11 +766,7 @@ export function LiveRoom3DHero({
       if (resizeRaf) window.cancelAnimationFrame(resizeRaf);
       window.cancelAnimationFrame(rafId);
       ro.disconnect();
-      controls.removeEventListener('start', onControlStart);
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
-      renderer.domElement.removeEventListener('pointerdown', onPointerDown);
-      renderer.domElement.removeEventListener('pointerup', onPointerUp);
-      controls.dispose();
       envTex?.dispose();
       pmrem?.dispose();
       renderer.dispose();
@@ -910,39 +781,37 @@ export function LiveRoom3DHero({
       id="hero-vitrin"
       className="relative w-full bg-[#121210] text-white border-b border-stone-800 overflow-hidden"
     >
-      {/* TAM EKRAN KENDİLİĞİNDEN AKAN GÖRSEL DÖNGÜ SAHNESİ (Sıfır Buton Kalabalığı!) */}
-      <div className="relative w-full h-[46svh] min-h-[300px] max-h-[430px] sm:h-[52svh] sm:max-h-[540px] lg:h-[calc(100svh-4rem)] lg:min-h-[600px] lg:max-h-[820px] bg-[#151513] overflow-hidden">
+      {/* TAM EKRAN KENDİLİĞİNDEN AKAN, DOKUNUNCA DURMAYAN SİNEMATİK DÖNGÜ SAHNESİ */}
+      <div className="relative w-full h-[46svh] min-h-[300px] max-h-[430px] sm:h-[52svh] sm:max-h-[540px] lg:h-[calc(100svh-4rem)] lg:min-h-[600px] lg:max-h-[820px] bg-[#151513] overflow-hidden select-none">
         {webglFallback ? (
           <img
             src="/showcase/hero-live3d-vray.jpg"
             alt="Evinizin yeni halinin gerçek fotoğraf gibi görünümü"
-            className="absolute inset-0 w-full h-full object-cover object-center"
+            className="absolute inset-0 w-full h-full object-cover object-center pointer-events-none"
           />
         ) : (
           <div
             ref={mountRef}
-            aria-label="Kendiliğinden kurulan ve gerçek fotoğrafa dönüşen oda sahnesi"
-            className="absolute inset-0 w-full h-full"
+            aria-hidden="true"
+            className="absolute inset-0 w-full h-full pointer-events-none"
           />
         )}
 
-        {/* Adım 03: Gerçek Fotoğraf Gibi Bitmiş Hali (Kendiliğinden Akar, Tıklama Gerektirmez) */}
+        {/* Adım 03: Gerçek Fotoğraf Gibi Bitmiş Hali (Tamamen Pasif · Hiçbir Dokunuşla Durmaz) */}
         <div
           ref={photoMaskRef}
           style={{
             opacity: 0,
             clipPath: 'inset(0 100% 0 0)',
-            pointerEvents: 'none',
-            touchAction: 'pan-y',
           }}
-          className="absolute inset-0 z-10 bg-[#151513] overflow-hidden"
+          className="absolute inset-0 z-10 bg-[#151513] overflow-hidden pointer-events-none"
         >
           <img
             ref={photoImgRef}
             src="/showcase/hero-live3d-vray.jpg"
             alt="Tasarımın gerçek fotoğraf gibi bitmiş hali"
             decoding="async"
-            className="w-full h-full object-cover object-center select-none will-change-transform"
+            className="w-full h-full object-cover object-center select-none will-change-transform pointer-events-none"
           />
         </div>
 
@@ -956,8 +825,8 @@ export function LiveRoom3DHero({
           <div className="absolute inset-0 bg-gradient-to-r from-transparent via-amber-200/30 to-transparent" />
         </div>
 
-        {/* MASAÜSTÜ & YATAY iPAD / TV (lg+): Sade, Herkesin Anlayacağı Hikâye & Yönlendirme */}
-        <div className="hidden lg:flex absolute top-7 left-8 xl:left-10 right-8 xl:right-10 z-20 items-start justify-between gap-6 pointer-events-none">
+        {/* MASAÜSTÜ & YATAY iPAD / TV (lg+): Sade Başlık & Yönlendirme */}
+        <div className="hidden lg:flex absolute top-7 left-8 xl:left-10 z-20 pointer-events-none">
           <div className="max-w-[430px] space-y-3.5 p-6 bg-[#0e0e0d]/90 border border-white/15 shadow-2xl pointer-events-auto">
             <p className="text-[11px] font-mono uppercase tracking-[0.2em] text-[#e2c297]">
               Evini ve Mobilyanı Önceden Gör
@@ -988,60 +857,9 @@ export function LiveRoom3DHero({
               </a>
             </div>
           </div>
-
-          {/* Tıklanan Gerçek Mobilya Varsa Sade Kartı (Zorunlu Değil, Sadece Merak Edip Tıklayana) */}
-          {selectedProduct && (
-            <div className="w-80 bg-[#0e0e0d]/95 border border-white/20 p-4 space-y-3 shadow-2xl pointer-events-auto">
-              <div className="flex items-start gap-3">
-                {selectedProduct.thumbUrl && (
-                  <img
-                    src={selectedProduct.thumbUrl}
-                    alt={selectedProduct.name}
-                    className="w-16 h-16 object-cover border border-white/15 shrink-0"
-                  />
-                )}
-                <div className="min-w-0 flex-1">
-                  <p className="text-[10px] font-mono uppercase tracking-[0.14em] text-[#e2c297]">
-                    Gerçek Ölçülü Ürün
-                  </p>
-                  <h2 className="font-display text-sm font-bold text-white leading-snug mt-0.5">
-                    {selectedProduct.name}
-                  </h2>
-                  <p className="text-[11px] font-mono text-stone-400 mt-0.5">
-                    {selectedProduct.dimensionsCm}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setSelectedProductId(null)}
-                  aria-label="Kapat"
-                  className="text-stone-400 hover:text-white p-0.5 shrink-0"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => onStartLiveAR(selectedProduct.id)}
-                  className="py-2.5 px-3 bg-white hover:bg-[#efe9df] text-stone-950 text-[11px] font-bold inline-flex items-center justify-center gap-1.5 transition whitespace-nowrap"
-                >
-                  <Camera className="w-3.5 h-3.5" />
-                  <span>Evinde Gör</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onStartPlanner(selectedProduct.id)}
-                  className="py-2.5 px-3 border border-white/30 hover:border-white text-white text-[11px] font-semibold transition whitespace-nowrap"
-                >
-                  Odada Dene
-                </button>
-              </div>
-            </div>
-          )}
         </div>
 
-        {/* ALT OTOMATİK HİKÂYE ÇUBUĞU (Hiçbir Şeye Basmadan Sadece İzleyip Anlama Rehberi) */}
+        {/* ALT OTOMATİK HİKÂYE ÇUBUĞU (Hiçbir Şeye Basılamaz, Kesintisiz Akar) */}
         <div className="hidden lg:block absolute inset-x-0 bottom-5 px-8 xl:px-10 z-20 pointer-events-none">
           <div className="max-w-3xl bg-[#0e0e0d]/90 border border-white/15 px-5 py-3.5 space-y-2.5">
             <div className="grid grid-cols-3 gap-4">
@@ -1074,7 +892,7 @@ export function LiveRoom3DHero({
           </div>
         </div>
 
-        {/* TELEFON & DİKEY iPAD ÜST KÜÇÜK ADIM GÖSTERGESİ (Tıklama Yok, Saf İzleme) */}
+        {/* TELEFON & DİKEY iPAD ÜST KÜÇÜK ADIM GÖSTERGESİ */}
         <div className="lg:hidden absolute top-3 left-3 right-3 z-20 pointer-events-none">
           <div className="inline-flex items-center gap-2 bg-[#0e0e0d]/90 border border-white/15 px-3 py-1.5 text-[11px] font-mono">
             <span className="w-1.5 h-1.5 rounded-full bg-[#e86f4c]" />
@@ -1084,9 +902,8 @@ export function LiveRoom3DHero({
         </div>
       </div>
 
-      {/* TELEFON & DİKEY iPAD AÇIKLAMA & YÖNLENDİRME ALANI (Sıfır Jargon, Net Yönlendirme) */}
+      {/* TELEFON & DİKEY iPAD AÇIKLAMA & YÖNLENDİRME ALANI */}
       <div className="lg:hidden bg-[#111110] border-t border-white/10 px-4 sm:px-6 py-5 space-y-4">
-        {/* 3'lü Otomatik İlerleme Çizgisi */}
         <div className="grid grid-cols-3 gap-2">
           {STORY_STEPS.map((st) => {
             const isActive = activeStep === st.id;
@@ -1112,29 +929,6 @@ export function LiveRoom3DHero({
           </p>
         </div>
 
-        {selectedProduct && (
-          <div className="flex items-center gap-3 p-3 bg-white/[0.05] border border-white/15">
-            {selectedProduct.thumbUrl && (
-              <img
-                src={selectedProduct.thumbUrl}
-                alt={selectedProduct.name}
-                className="w-14 h-14 object-cover border border-white/15 shrink-0"
-              />
-            )}
-            <div className="min-w-0 flex-1 space-y-1">
-              <p className="text-xs font-bold text-white truncate">{selectedProduct.name}</p>
-              <p className="text-[10px] font-mono text-stone-400">{selectedProduct.dimensionsCm}</p>
-              <button
-                type="button"
-                onClick={() => onStartLiveAR(selectedProduct.id)}
-                className="px-3 py-1 bg-white text-stone-950 text-[10px] font-bold"
-              >
-                Telefon Kamerasıyla Evinde Gör
-              </button>
-            </div>
-          </div>
-        )}
-
         <div className="grid grid-cols-2 gap-2.5">
           <a
             href="/mimari"
@@ -1151,7 +945,7 @@ export function LiveRoom3DHero({
         </div>
       </div>
 
-      {/* ALT 3 NET YÖNLENDİRME KARTI (Hiç Bilmeyen Birine Ne Yapacağını 1 Bakışta Gösterir) */}
+      {/* ALT 3 NET YÖNLENDİRME KARTI */}
       <div className="bg-[#0b0b0a] border-t border-white/10">
         <div className="max-w-7xl mx-auto px-4 lg:px-10 py-6">
           <p className="text-[11px] font-mono uppercase tracking-[0.18em] text-stone-400 mb-3">
