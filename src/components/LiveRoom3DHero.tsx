@@ -63,7 +63,7 @@ const SHOWCASE_PIECES: ShowcasePieceSpec[] = [
   },
   {
     productId: 'hasagac-lilac-sandalye',
-    label: 'Modern Sandalye',
+    label: 'Sandalye',
     x: 1.5,
     z: 0.84,
     rotY: -Math.PI * 0.72,
@@ -71,7 +71,7 @@ const SHOWCASE_PIECES: ShowcasePieceSpec[] = [
   },
   {
     productId: 'ikea-strandmon-chair',
-    label: 'Kulaklı Berjer',
+    label: 'Berjer',
     x: 1.72,
     z: -0.8,
     rotY: -Math.PI * 0.36,
@@ -827,13 +827,15 @@ export function LiveRoom3DHero({
       if (scene.fog instanceof THREE.Fog) {
         scene.fog.color.lerp(targetBg, 0.06);
       }
-      hemi.intensity += ((isEvening ? 0.34 : 0.94) - hemi.intensity) * 0.06;
-      sun.intensity += ((isEvening ? 0.45 : 2.55) - sun.intensity) * 0.06;
-      coveLight.intensity += ((isEvening ? 3.2 : 1.15) - coveLight.intensity) * 0.06;
-      lampLight.intensity += ((isEvening ? 2.8 : 0.55) - lampLight.intensity) * 0.06;
-      coveStripMat.emissiveIntensity += ((isEvening ? 2.8 : 1.1) - coveStripMat.emissiveIntensity) * 0.06;
-      lampShadeMat.emissiveIntensity += ((isEvening ? 1.35 : 0.35) - lampShadeMat.emissiveIntensity) * 0.06;
-      windowGlowMat.opacity += ((isEvening ? 0.05 : 0.16) - windowGlowMat.opacity) * 0.06;
+      hemi.intensity += ((isEvening ? 0.16 : 0.92) - hemi.intensity) * 0.06;
+      sun.intensity += ((isEvening ? 0.14 : 2.5) - sun.intensity) * 0.06;
+      fill.intensity += ((isEvening ? 0.12 : 0.52) - fill.intensity) * 0.06;
+      coveLight.intensity += ((isEvening ? 4.4 : 1.1) - coveLight.intensity) * 0.06;
+      lampLight.intensity += ((isEvening ? 3.8 : 0.5) - lampLight.intensity) * 0.06;
+      coveStripMat.emissiveIntensity += ((isEvening ? 3.2 : 1.1) - coveStripMat.emissiveIntensity) * 0.06;
+      lampShadeMat.emissiveIntensity += ((isEvening ? 1.85 : 0.35) - lampShadeMat.emissiveIntensity) * 0.06;
+      windowGlowMat.opacity += ((isEvening ? 0.03 : 0.16) - windowGlowMat.opacity) * 0.06;
+      renderer.toneMappingExposure += ((isEvening ? 0.86 : 1.08) - renderer.toneMappingExposure) * 0.06;
 
       // 6. Smooth camera transitions between presets
       if (stateRef.current.camTransitioning && !stateRef.current.userInteracted) {
@@ -918,25 +920,25 @@ export function LiveRoom3DHero({
           }}
         />
 
-        {/* MASAÜSTÜ SOL ÜST: Sade Anıtsal Başlık & Ana Aksiyonlar (Odayı Asla Örtmez) */}
-        <div className="hidden md:flex absolute top-7 left-6 lg:left-10 right-6 lg:right-10 z-20 items-start justify-between gap-6 pointer-events-none">
-          <div className="max-w-md space-y-3 pointer-events-auto">
+        {/* MASAÜSTÜ SOL ÜST: Sade Anıtsal Başlık & Ana Aksiyonlar (Her Işıkta %100 Okunaklı Cam Zemin) */}
+        <div className="hidden md:flex absolute top-6 left-6 lg:left-10 right-6 lg:right-10 z-20 items-start justify-between gap-6 pointer-events-none">
+          <div className="max-w-sm lg:max-w-[420px] space-y-3 p-5 bg-stone-950/62 backdrop-blur-md border border-white/12 shadow-2xl pointer-events-auto">
             <p className="text-[11px] font-mono uppercase tracking-[0.22em] text-[#e2c297]">
               Canlı 3B Oda · 1:1 Gerçek AR
             </p>
-            <h1 className="font-condensed text-5xl lg:text-[62px] font-extrabold uppercase tracking-[-0.01em] leading-[0.92] text-white drop-shadow-[0_4px_20px_rgba(0,0,0,0.55)]">
+            <h1 className="font-condensed text-4xl lg:text-[56px] font-extrabold uppercase tracking-[-0.01em] leading-[0.92] text-white">
               ODAYI CANLI KUR.
               <br />
               GERÇEKTE 1:1 GÖSTER.
             </h1>
-            <p className="text-xs lg:text-[13px] text-stone-200/95 leading-relaxed max-w-sm drop-shadow">
+            <p className="text-xs lg:text-[13px] text-stone-200 leading-relaxed">
               Şu an izlediğin oda canlı 3B olarak kuruldu. 360° çevir, ışık ve parkeyi değiştir;
-              herhangi bir mobilyaya tıklayıp <strong>birebir aynı ürünü</strong> AR&apos;da aç.
+              herhangi bir mobilyaya tıklayıp <strong className="text-white">birebir aynı ürünü</strong> AR&apos;da aç.
             </p>
             <div className="flex items-center gap-2.5 pt-1">
               <a
                 href="/mimari"
-                className="px-5 py-3 bg-white hover:bg-[#efe9df] text-stone-950 text-xs font-bold uppercase tracking-[0.12em] inline-flex items-center gap-2 transition whitespace-nowrap shadow-lg"
+                className="px-4 lg:px-5 py-2.5 lg:py-3 bg-white hover:bg-[#efe9df] text-stone-950 text-xs font-bold uppercase tracking-[0.12em] inline-flex items-center gap-2 transition whitespace-nowrap shadow-lg"
               >
                 <span>Mimari Stüdyoyu Aç</span>
                 <ArrowUpRight className="w-4 h-4" />
@@ -944,7 +946,7 @@ export function LiveRoom3DHero({
               <button
                 type="button"
                 onClick={() => replayAssembly(true)}
-                className="px-4 py-3 bg-[#d14933] hover:bg-[#e1553e] text-white text-xs font-bold uppercase tracking-[0.12em] inline-flex items-center gap-1.5 transition whitespace-nowrap shadow-lg"
+                className="px-3.5 lg:px-4 py-2.5 lg:py-3 bg-[#d14933] hover:bg-[#e1553e] text-white text-xs font-bold uppercase tracking-[0.12em] inline-flex items-center gap-1.5 transition whitespace-nowrap shadow-lg"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 <span>Tekrar Kur</span>
@@ -1109,23 +1111,23 @@ export function LiveRoom3DHero({
         )}
 
         {/* MASAÜSTÜ ALT KONTROL DOCK'U: Canlı Işık, Zemin Malzemesi ve Gerçek Sahne Ürünleri */}
-        <div className="hidden md:flex absolute inset-x-0 bottom-5 px-6 lg:px-10 z-20 items-end justify-between gap-4 pointer-events-none">
+        <div className="hidden md:flex absolute inset-x-0 bottom-4 px-5 lg:px-10 z-20 items-end justify-between gap-3 pointer-events-none">
           {/* Sol: Canlı Işık + Parke/Traverten Değiştirici */}
-          <div className="flex items-center gap-2 bg-stone-950/82 backdrop-blur-xl border border-white/15 px-3 py-2 pointer-events-auto">
-            <div className="inline-flex items-center border-r border-white/15 pr-2.5 gap-1">
+          <div className="flex items-center gap-2 bg-stone-950/85 backdrop-blur-xl border border-white/15 px-2.5 py-1.5 pointer-events-auto shrink-0">
+            <div className="inline-flex items-center border-r border-white/15 pr-2 gap-1">
               <button
                 type="button"
                 onClick={() => {
                   playModeSwitchSound(soundEnabled);
                   setMood('day');
                 }}
-                className={`px-2.5 py-1 text-[11px] font-mono inline-flex items-center gap-1.5 transition ${
+                className={`px-2.5 py-1 text-[11px] font-mono inline-flex items-center gap-1.5 transition whitespace-nowrap ${
                   mood === 'day'
                     ? 'bg-white text-stone-950 font-bold'
                     : 'text-stone-300 hover:text-white'
                 }`}
               >
-                <Sun className="w-3 h-3" />
+                <Sun className="w-3 h-3 shrink-0" />
                 <span>Gün Işığı</span>
               </button>
               <button
@@ -1134,19 +1136,21 @@ export function LiveRoom3DHero({
                   playModeSwitchSound(soundEnabled);
                   setMood('evening');
                 }}
-                className={`px-2.5 py-1 text-[11px] font-mono inline-flex items-center gap-1.5 transition ${
+                className={`px-2.5 py-1 text-[11px] font-mono inline-flex items-center gap-1.5 transition whitespace-nowrap ${
                   mood === 'evening'
                     ? 'bg-white text-stone-950 font-bold'
                     : 'text-stone-300 hover:text-white'
                 }`}
               >
-                <Moon className="w-3 h-3" />
+                <Moon className="w-3 h-3 shrink-0" />
                 <span>Akşam</span>
               </button>
             </div>
 
-            <div className="inline-flex items-center gap-1.5 pl-0.5">
-              <span className="text-[10px] font-mono uppercase text-stone-400 mr-1">Zemin</span>
+            <div className="inline-flex items-center gap-1 pl-0.5">
+              <span className="text-[10px] font-mono uppercase text-stone-400 mr-1 hidden xl:inline">
+                Zemin
+              </span>
               {(Object.keys(FLOOR_SPECS) as FloorFinish[]).map((fKey) => {
                 const spec = FLOOR_SPECS[fKey];
                 const active = floorFinish === fKey;
@@ -1158,7 +1162,7 @@ export function LiveRoom3DHero({
                       playPinClickSound(soundEnabled);
                       setFloorFinish(fKey);
                     }}
-                    className={`px-2.5 py-1 text-[11px] font-mono inline-flex items-center gap-1.5 border transition ${
+                    className={`px-2 py-1 text-[11px] font-mono inline-flex items-center gap-1.5 border transition whitespace-nowrap ${
                       active
                         ? 'border-white bg-white/15 text-white font-semibold'
                         : 'border-white/15 text-stone-300 hover:border-white/40'
@@ -1176,9 +1180,9 @@ export function LiveRoom3DHero({
           </div>
 
           {/* Sağ: Sahnedeki 4 GERÇEK 3B Ürün Seçicisi (Hangi Ürüne Basarsan Birebir O AR'da Açılır) */}
-          <div className="flex items-center gap-1.5 bg-stone-950/82 backdrop-blur-xl border border-white/15 px-3 py-2 pointer-events-auto">
-            <span className="text-[10px] font-mono uppercase text-stone-400 pr-1.5 hidden xl:inline">
-              {assemblyDone ? '360° Çevir · 1:1 AR Ürünler:' : 'Kuruluyor:'}
+          <div className="flex items-center gap-1 bg-stone-950/85 backdrop-blur-xl border border-white/15 px-2.5 py-1.5 pointer-events-auto shrink-0">
+            <span className="text-[10px] font-mono uppercase text-stone-400 pr-1.5 hidden xl:inline whitespace-nowrap">
+              {assemblyDone ? '1:1 AR Ürünler:' : 'Kuruluyor:'}
             </span>
             {SHOWCASE_PIECES.map((sp) => {
               const active = selectedProductId === sp.productId;
