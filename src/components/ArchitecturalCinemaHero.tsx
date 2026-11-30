@@ -272,8 +272,8 @@ export function ArchitecturalCinemaHero({
       id="hero-vitrin"
       className="relative bg-[#0a0a09] text-white border-b border-stone-800 overflow-hidden"
     >
-      {/* ÜST MİMARİ HUD KONTROL ŞERİDİ (Snowdon Towers Tarzı — Masaüstü ve Mobilde Çakışmasız) */}
-      <div className="relative z-20 max-w-7xl mx-auto px-4 lg:px-10 pt-4 pb-3 flex flex-wrap items-center justify-between gap-2.5">
+      {/* ÜST MİMARİ HUD KONTROL ŞERİDİ (Snowdon Towers Tarzı — Masaüstü ve Mobilde Tek Satır, Çakışmasız) */}
+      <div className="relative z-20 max-w-7xl mx-auto px-4 lg:px-10 pt-3.5 pb-3 flex items-center justify-between gap-2">
         {/* Sol: Mimari Pusula + Proje Konumu */}
         <div className="hidden lg:flex items-center gap-3">
           <div
@@ -312,7 +312,7 @@ export function ArchitecturalCinemaHero({
         <div
           role="tablist"
           aria-label="Hero görünüm modu"
-          className="inline-flex items-center p-1 bg-white/[0.07] border border-white/15 backdrop-blur-md mx-auto lg:mx-0"
+          className="inline-flex items-center p-0.5 sm:p-1 bg-white/[0.08] border border-white/15 backdrop-blur-md shrink-0"
         >
           {(
             [
@@ -330,13 +330,13 @@ export function ArchitecturalCinemaHero({
                 aria-selected={active}
                 type="button"
                 onClick={() => switchMode(tab.id)}
-                className={`px-3 sm:px-4 py-1.5 text-[11px] font-mono font-semibold tracking-[0.14em] inline-flex items-center gap-1.5 transition whitespace-nowrap ${
+                className={`px-2.5 sm:px-4 py-1.5 text-[10px] sm:text-[11px] font-mono font-semibold tracking-[0.1em] sm:tracking-[0.14em] inline-flex items-center gap-1 sm:gap-1.5 transition whitespace-nowrap ${
                   active
                     ? 'bg-white text-stone-950 shadow-sm'
                     : 'text-stone-300 hover:text-white'
                 }`}
               >
-                <Icon className="w-3 h-3" />
+                <Icon className="w-3 h-3 shrink-0" />
                 <span>{tab.label}</span>
               </button>
             );
@@ -344,7 +344,7 @@ export function ArchitecturalCinemaHero({
         </div>
 
         {/* Sağ: m² / ft² Ölçü Birimi + Ses Efekti Kontrolü */}
-        <div className="flex items-center gap-2 ml-auto lg:ml-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <div className="inline-flex items-center border border-white/15 bg-white/[0.05] text-[10px] font-mono">
             <button
               type="button"
@@ -474,9 +474,9 @@ export function ArchitecturalCinemaHero({
                   </div>
                 )}
 
-                {/* Tamamlandığında: Tıklanabilir 1:1 Mobilya Pinleri (01–04) */}
+                {/* Tamamlandığında: Tıklanabilir 1:1 Mobilya Pinleri (01–04 — Her Zaman Üstte & Tıklanabilir) */}
                 {buildPhase === 'built' && (
-                  <div className="absolute inset-0 z-20">
+                  <div className="absolute inset-0 z-30 pointer-events-none">
                     {LIVING_PINS.map((pin) => {
                       const isSelected = activeLivingPin?.no === pin.no;
                       return (
@@ -489,17 +489,20 @@ export function ArchitecturalCinemaHero({
                           }}
                           style={{ left: `${pin.x}%`, top: `${pin.y}%` }}
                           aria-label={`${pin.title} detayını gör`}
-                          className="absolute -translate-x-1/2 -translate-y-1/2 group focus:outline-none"
+                          className="pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 group focus:outline-none"
                         >
                           <span className="animate-arch-pin-ring absolute inset-0 rounded-full border border-white/80" />
                           <span
-                            className={`relative w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-[10px] sm:text-[11px] font-mono font-bold border shadow-lg transition-transform duration-200 group-hover:scale-110 ${
+                            className={`relative w-7 h-7 sm:w-9 sm:h-9 rounded-full flex items-center justify-center text-[10px] sm:text-xs font-mono font-bold border shadow-xl transition-transform duration-200 group-hover:scale-110 ${
                               isSelected
                                 ? 'bg-[#d14933] text-white border-white scale-110'
-                                : 'bg-stone-950/85 text-white border-white/85 backdrop-blur-md hover:bg-white hover:text-stone-950'
+                                : 'bg-stone-950/88 text-white border-white/90 backdrop-blur-md hover:bg-white hover:text-stone-950'
                             }`}
                           >
                             {pin.no}
+                          </span>
+                          <span className="hidden md:block absolute left-1/2 -translate-x-1/2 -top-8 px-2 py-0.5 bg-stone-950/90 border border-white/20 text-[10px] font-mono text-white whitespace-nowrap opacity-0 group-hover:opacity-100 pointer-events-none transition-opacity">
+                            {pin.title}
                           </span>
                         </button>
                       );
@@ -507,21 +510,25 @@ export function ArchitecturalCinemaHero({
                   </div>
                 )}
 
-                {/* Masaüstü Okunabilirlik Degradesi (Alt Sol & Üst) */}
+                {/* Masaüstü Okunabilirlik Degradesi (Kurulum Tamamlanınca Hafifler, Oda ve Pinler Tam Parlar) */}
                 <div
-                  className="absolute inset-0 pointer-events-none z-10"
+                  className="absolute inset-0 pointer-events-none z-10 transition-opacity duration-700"
                   style={{
                     background:
-                      'linear-gradient(180deg, rgba(10,10,9,0.22) 0%, rgba(10,10,9,0.04) 44%, rgba(10,10,9,0.82) 100%)',
+                      buildPhase === 'built'
+                        ? 'linear-gradient(180deg, rgba(10,10,9,0.22) 0%, rgba(10,10,9,0.0) 35%, rgba(10,10,9,0.32) 100%)'
+                        : 'linear-gradient(180deg, rgba(10,10,9,0.22) 0%, rgba(10,10,9,0.04) 44%, rgba(10,10,9,0.82) 100%)',
                   }}
                 />
-                <div
-                  className="hidden md:block absolute inset-0 pointer-events-none z-10"
-                  style={{
-                    background:
-                      'linear-gradient(94deg, rgba(10,10,9,0.72) 0%, rgba(10,10,9,0.28) 42%, rgba(10,10,9,0.02) 72%)',
-                  }}
-                />
+                {buildPhase !== 'built' && (
+                  <div
+                    className="hidden md:block absolute inset-0 pointer-events-none z-10"
+                    style={{
+                      background:
+                        'linear-gradient(94deg, rgba(10,10,9,0.72) 0%, rgba(10,10,9,0.28) 42%, rgba(10,10,9,0.02) 72%)',
+                    }}
+                  />
+                )}
 
                 {/* İlerleme Çubuğu (Kurulum Sırasında) */}
                 {isBuilding && (
@@ -562,141 +569,50 @@ export function ArchitecturalCinemaHero({
                   </div>
                 )}
 
-                {/* Masaüstü Alt-Sol Overlay: Anıtsal Başlık + "ODAYI KUR" CTA (Twelve Homes Tarzı) */}
-                <div className="hidden md:flex absolute inset-x-0 bottom-0 z-20 p-7 lg:p-10 items-end justify-between gap-6">
-                  <div className="max-w-xl space-y-3.5">
-                    <p className="text-[11px] font-mono uppercase tracking-[0.22em] text-[#e8cfa9]">
-                      {buildPhase === 'built'
-                        ? '01 · V-RAY & 1:1 CANLI AR HAZIR · PİNLERE TIKLA'
-                        : isBuilding
-                        ? 'MİMARİ KURULUM SÜRÜYOR'
-                        : '01 · HAM MEKÂNDAN 3B SAHNEYE · 15 SANİYEDE'}
-                    </p>
-                    <h1 className="font-condensed text-5xl lg:text-[66px] font-extrabold uppercase tracking-[-0.01em] leading-[0.92] text-white drop-shadow-[0_4px_24px_rgba(0,0,0,0.6)]">
-                      {buildPhase === 'built' ? (
-                        <>
-                          TEK FOTOĞRAF.
-                          <br />
-                          TÜM MEKÂN BURADA.
-                        </>
-                      ) : (
-                        <>
-                          BOŞ MEKÂN.
-                          <br />
-                          HENÜZ HİÇBİRİ BURADA DEĞİL.
-                        </>
-                      )}
-                    </h1>
-                    <p className="text-xs lg:text-sm text-stone-200 max-w-md leading-relaxed">
-                      {buildPhase === 'built'
-                        ? 'Oda duvarları, parke ve 1:1 ölçülü mobilyalar saniyeler içinde kuruldu. Sahnedeki numaralı pinlere tıklayıp telefonunda 1:1 AR ile dene.'
-                        : 'Sadece tek bir oda fotoğrafı veya ham mekânla başla. “Odayı Kur” tuşuna bas; 3B geometri, malzeme ve V-Ray ışığı gözünün önünde oluşsun.'}
-                    </p>
+                {/* Masaüstü Ham / Kurulum Overlay: Anıtsal Başlık + "ODAYI KUR" CTA (Twelve Homes Tarzı) */}
+                {buildPhase !== 'built' && (
+                  <div className="hidden md:flex absolute inset-x-0 bottom-0 z-20 p-7 lg:p-10 items-end justify-between gap-6 pointer-events-none">
+                    <div className="max-w-xl space-y-3.5 pointer-events-auto">
+                      <p className="text-[11px] font-mono uppercase tracking-[0.22em] text-[#e8cfa9]">
+                        {isBuilding
+                          ? 'MİMARİ KURULUM SÜRÜYOR'
+                          : '01 · HAM MEKÂNDAN 3B SAHNEYE · 15 SANİYEDE'}
+                      </p>
+                      <h1 className="font-condensed text-5xl lg:text-[66px] font-extrabold uppercase tracking-[-0.01em] leading-[0.92] text-white drop-shadow-[0_4px_24px_rgba(0,0,0,0.6)]">
+                        BOŞ MEKÂN.
+                        <br />
+                        HENÜZ HİÇBİRİ BURADA DEĞİL.
+                      </h1>
+                      <p className="text-xs lg:text-sm text-stone-200 max-w-md leading-relaxed">
+                        Sadece tek bir oda fotoğrafı veya ham mekânla başla. &ldquo;Odayı Kur&rdquo;
+                        tuşuna bas; 3B geometri, malzeme ve V-Ray ışığı gözünün önünde oluşsun.
+                      </p>
 
-                    <div className="flex flex-wrap items-center gap-3 pt-1">
-                      {buildPhase === 'built' ? (
-                        <>
-                          <a
-                            href="/mimari"
-                            className="px-5 py-3 bg-white hover:bg-[#efe9df] text-stone-950 text-xs font-bold uppercase tracking-[0.12em] inline-flex items-center gap-2 transition whitespace-nowrap"
-                          >
-                            <span>Mimari Stüdyoyu Aç</span>
-                            <ArrowUpRight className="w-4 h-4" />
-                          </a>
-                          <button
-                            type="button"
-                            onClick={() => switchMode('cutaway')}
-                            className="px-4 py-3 bg-stone-950/75 hover:bg-stone-950 border border-white/30 text-white text-xs font-semibold uppercase tracking-[0.1em] inline-flex items-center gap-2 backdrop-blur transition whitespace-nowrap"
-                          >
-                            <Layers className="w-3.5 h-3.5 text-[#d9b88c]" />
-                            <span>3B Kat Kesitini Gez</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={resetBuildToRaw}
-                            className="px-3.5 py-3 text-xs font-mono text-stone-300 hover:text-white inline-flex items-center gap-1.5 transition whitespace-nowrap"
-                          >
-                            <RotateCcw className="w-3.5 h-3.5" />
-                            <span>Tekrar İzle</span>
-                          </button>
-                        </>
-                      ) : (
-                        <>
-                          <button
-                            type="button"
-                            disabled={isBuilding}
-                            onClick={triggerBuildSequence}
-                            className="px-6 py-3.5 bg-[#d14933] hover:bg-[#e1553e] disabled:opacity-70 text-white text-xs font-bold uppercase tracking-[0.16em] inline-flex items-center gap-2.5 shadow-[0_10px_30px_rgba(209,73,51,0.45)] transition whitespace-nowrap"
-                          >
-                            <Hammer className="w-4 h-4" />
-                            <span>{isBuilding ? 'Kuruluyor...' : 'Odayı Kur'}</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => switchMode('cutaway')}
-                            className="px-4 py-3.5 bg-black/55 hover:bg-black/80 border border-white/25 text-white text-xs font-semibold uppercase tracking-[0.1em] inline-flex items-center gap-2 backdrop-blur transition whitespace-nowrap"
-                          >
-                            <Layers className="w-3.5 h-3.5 text-[#d9b88c]" />
-                            <span>3B Kat Kesiti</span>
-                          </button>
-                          <span className="text-[10px] font-mono uppercase tracking-wider text-stone-300">
-                            {soundEnabled ? 'Ses efektli · 4 sn' : 'Sessiz · 4 sn'}
-                          </span>
-                        </>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Sağ Alt: Aktif Mobilya Pini Kartı (Veya Özet Metrikler) */}
-                  {activeLivingPin ? (
-                    <div className="w-72 bg-stone-950/88 backdrop-blur-xl border border-white/20 p-4 space-y-3 shadow-2xl shrink-0">
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <p className="text-[10px] font-mono uppercase tracking-[0.18em] text-[#d9b88c]">
-                            • PARÇA {activeLivingPin.no}
-                          </p>
-                          <h2 className="font-display text-sm font-bold text-white mt-0.5">
-                            {activeLivingPin.title}
-                          </h2>
-                          <p className="text-[11px] text-stone-400 mt-0.5">
-                            {activeLivingPin.subtitle}
-                          </p>
-                        </div>
+                      <div className="flex flex-wrap items-center gap-3 pt-1">
                         <button
                           type="button"
-                          onClick={() => setActiveLivingPin(null)}
-                          aria-label="Kapat"
-                          className="text-stone-400 hover:text-white p-0.5"
+                          disabled={isBuilding}
+                          onClick={triggerBuildSequence}
+                          className="px-6 py-3.5 bg-[#d14933] hover:bg-[#e1553e] disabled:opacity-70 text-white text-xs font-bold uppercase tracking-[0.16em] inline-flex items-center gap-2.5 shadow-[0_10px_30px_rgba(209,73,51,0.45)] transition whitespace-nowrap"
                         >
-                          <X className="w-4 h-4" />
+                          <Hammer className="w-4 h-4" />
+                          <span>{isBuilding ? 'Kuruluyor...' : 'Odayı Kur'}</span>
                         </button>
-                      </div>
-                      <div className="border-t border-white/10 pt-2.5 text-[11px] space-y-1 text-stone-300">
-                        <p className="font-mono text-white">{activeLivingPin.dims}</p>
-                        <p className="text-stone-400">{activeLivingPin.material}</p>
-                      </div>
-                      <div className="flex items-center gap-2 pt-1">
-                        {activeLivingPin.productId ? (
-                          <button
-                            type="button"
-                            onClick={() => onStartLiveAR(activeLivingPin.productId)}
-                            className="flex-1 py-2 px-3 bg-white hover:bg-[#efe9df] text-stone-950 text-[11px] font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition"
-                          >
-                            <Camera className="w-3.5 h-3.5" />
-                            <span>AR&apos;da 1:1 Gör</span>
-                          </button>
-                        ) : (
-                          <a
-                            href="/mimari"
-                            className="flex-1 py-2 px-3 bg-white hover:bg-[#efe9df] text-stone-950 text-[11px] font-bold uppercase tracking-wider text-center transition"
-                          >
-                            Stüdyoda Değiştir
-                          </a>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => switchMode('cutaway')}
+                          className="px-4 py-3.5 bg-black/55 hover:bg-black/80 border border-white/25 text-white text-xs font-semibold uppercase tracking-[0.1em] inline-flex items-center gap-2 backdrop-blur transition whitespace-nowrap"
+                        >
+                          <Layers className="w-3.5 h-3.5 text-[#d9b88c]" />
+                          <span>3B Kat Kesiti</span>
+                        </button>
+                        <span className="text-[10px] font-mono uppercase tracking-wider text-stone-300">
+                          {soundEnabled ? 'Ses efektli · 4 sn' : 'Sessiz · 4 sn'}
+                        </span>
                       </div>
                     </div>
-                  ) : (
-                    <div className="hidden lg:grid grid-cols-3 gap-6 bg-black/50 backdrop-blur-md border border-white/15 px-5 py-3.5 shrink-0">
+
+                    <div className="hidden lg:grid grid-cols-3 gap-6 bg-black/50 backdrop-blur-md border border-white/15 px-5 py-3.5 shrink-0 pointer-events-auto">
                       <div>
                         <p className="font-condensed text-2xl font-bold text-white leading-none">
                           15 sn
@@ -722,8 +638,58 @@ export function ArchitecturalCinemaHero({
                         </p>
                       </div>
                     </div>
-                  )}
-                </div>
+                  </div>
+                )}
+
+                {/* Masaüstü Tamamlandı: Sağ Üstte Açılan Pin Detay Kartı (Hiçbir Mobilya Pinini Örtmez!) */}
+                {buildPhase === 'built' && activeLivingPin && (
+                  <div className="hidden md:block absolute top-5 right-5 z-40 w-72 bg-stone-950/90 backdrop-blur-xl border border-white/20 p-4 space-y-3 shadow-2xl">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="text-[10px] font-mono uppercase tracking-[0.18em] text-[#d9b88c]">
+                          • PARÇA {activeLivingPin.no}
+                        </p>
+                        <h2 className="font-display text-sm font-bold text-white mt-0.5">
+                          {activeLivingPin.title}
+                        </h2>
+                        <p className="text-[11px] text-stone-400 mt-0.5">
+                          {activeLivingPin.subtitle}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setActiveLivingPin(null)}
+                        aria-label="Kapat"
+                        className="text-stone-400 hover:text-white p-0.5"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <div className="border-t border-white/10 pt-2.5 text-[11px] space-y-1 text-stone-300">
+                      <p className="font-mono text-white">{activeLivingPin.dims}</p>
+                      <p className="text-stone-400">{activeLivingPin.material}</p>
+                    </div>
+                    <div className="flex items-center gap-2 pt-1">
+                      {activeLivingPin.productId ? (
+                        <button
+                          type="button"
+                          onClick={() => onStartLiveAR(activeLivingPin.productId)}
+                          className="flex-1 py-2 px-3 bg-white hover:bg-[#efe9df] text-stone-950 text-[11px] font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition"
+                        >
+                          <Camera className="w-3.5 h-3.5" />
+                          <span>AR&apos;da 1:1 Gör</span>
+                        </button>
+                      ) : (
+                        <a
+                          href="/mimari"
+                          className="flex-1 py-2 px-3 bg-white hover:bg-[#efe9df] text-stone-950 text-[11px] font-bold uppercase tracking-wider text-center transition"
+                        >
+                          Stüdyoda Değiştir
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
@@ -822,46 +788,7 @@ export function ArchitecturalCinemaHero({
                   })}
                 </div>
 
-                {/* Masaüstü Sol Alt: Snowdon Towers Cam Detay Kartı */}
-                <div className="hidden md:flex items-center gap-4 absolute left-6 bottom-6 z-30 bg-stone-950/85 backdrop-blur-xl border border-white/20 p-4 max-w-md shadow-2xl">
-                  <img
-                    src={activeRoom.previewImg}
-                    alt={activeRoom.name}
-                    className="w-24 h-20 object-cover border border-white/15 shrink-0"
-                  />
-                  <div className="min-w-0 flex-1 space-y-1.5">
-                    <p className="text-[10px] font-mono uppercase tracking-[0.18em] text-amber-300">
-                      • ODA {activeRoom.pinNo} · {activeRoom.code}
-                    </p>
-                    <div className="flex items-baseline gap-2.5">
-                      <span className="font-condensed text-3xl font-bold leading-none text-white">
-                        {activeRoom.pinNo}
-                      </span>
-                      <span className="font-display text-sm font-bold text-white truncate">
-                        {activeRoom.name}
-                      </span>
-                    </div>
-                    <p className="text-[11px] font-mono text-stone-300">
-                      {formatArea(activeRoom.areaM2)} · {activeRoom.pieces} Parça · {activeRoom.finishSpec}
-                    </p>
-                    <div className="flex items-center gap-2 pt-1">
-                      <a
-                        href="/mimari"
-                        className="px-3.5 py-1.5 bg-white hover:bg-[#efe9df] text-stone-950 text-[10px] font-bold uppercase tracking-[0.12em] inline-flex items-center gap-1 transition whitespace-nowrap"
-                      >
-                        <span>Stüdyoda Aç</span>
-                        <ArrowUpRight className="w-3 h-3" />
-                      </a>
-                      <button
-                        type="button"
-                        onClick={() => onStartLiveAR(activeRoom.productId)}
-                        className="px-3 py-1.5 border border-white/30 hover:border-white text-white text-[10px] font-semibold uppercase tracking-wider transition whitespace-nowrap"
-                      >
-                        AR&apos;da Gör
-                      </button>
-                    </div>
-                  </div>
-                </div>
+                {/* Masaüstü Sağ Kenar: Snowdon Towers Dikey Oda Seçici Rayı (Pinler 101–105 Tamamen Açık!) */}
               </div>
             )}
 
@@ -898,6 +825,91 @@ export function ArchitecturalCinemaHero({
               </div>
             )}
           </div>
+
+          {/* MASAÜSTÜ TAMAMLANDI ALT KONSOLU (İNŞA ET Tamamlanınca Pinlerin Hiçbirini Örtmeden Temiz Kontrol Barı) */}
+          {mode === 'build' && buildPhase === 'built' && (
+            <div className="hidden md:flex items-center justify-between gap-6 px-7 py-5 bg-[#111110] border-t border-white/15">
+              <div className="space-y-1 min-w-0">
+                <p className="text-[10px] font-mono uppercase tracking-[0.2em] text-[#d9b88c]">
+                  01 · V-RAY &amp; 1:1 CANLI AR HAZIR · YUKARIDAKİ PİNLERE (01–04) TIKLA
+                </p>
+                <h1 className="font-condensed text-3xl lg:text-4xl font-extrabold uppercase tracking-[-0.01em] leading-none text-white">
+                  TEK FOTOĞRAF. TÜM MEKÂN BURADA.
+                </h1>
+              </div>
+              <div className="flex items-center gap-2.5 shrink-0">
+                <a
+                  href="/mimari"
+                  className="px-5 py-3 bg-white hover:bg-[#efe9df] text-stone-950 text-xs font-bold uppercase tracking-[0.12em] inline-flex items-center gap-1.5 transition whitespace-nowrap"
+                >
+                  <span>Mimari Stüdyoyu Aç</span>
+                  <ArrowUpRight className="w-4 h-4" />
+                </a>
+                <button
+                  type="button"
+                  onClick={() => switchMode('cutaway')}
+                  className="px-4 py-3 bg-white/[0.06] hover:bg-white/[0.12] border border-white/25 text-white text-xs font-semibold uppercase tracking-[0.1em] inline-flex items-center gap-1.5 transition whitespace-nowrap"
+                >
+                  <Layers className="w-3.5 h-3.5 text-[#d9b88c]" />
+                  <span>3B Kat Kesiti</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={resetBuildToRaw}
+                  className="px-3.5 py-3 text-xs font-mono text-stone-300 hover:text-white inline-flex items-center gap-1.5 transition whitespace-nowrap"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Tekrar İzle</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* MASAÜSTÜ 3B KESİT ALT DETAY KONSOLU (Snowdon Towers Kartı — Pin 105 Dahil Hiçbir Odayı Örtmez!) */}
+          {mode === 'cutaway' && (
+            <div className="hidden md:flex items-center justify-between gap-6 px-7 py-4 bg-[#111110] border-t border-white/15">
+              <div className="flex items-center gap-4 min-w-0">
+                <img
+                  src={activeRoom.previewImg}
+                  alt={activeRoom.name}
+                  className="w-24 h-16 object-cover border border-white/15 shrink-0"
+                />
+                <div className="min-w-0 space-y-0.5">
+                  <p className="text-[10px] font-mono uppercase tracking-[0.18em] text-amber-300">
+                    • ODA {activeRoom.pinNo} · {activeRoom.code}
+                  </p>
+                  <div className="flex items-baseline gap-2.5">
+                    <span className="font-condensed text-3xl font-bold leading-none text-white">
+                      {activeRoom.pinNo}
+                    </span>
+                    <span className="font-display text-base font-bold text-white truncate">
+                      {activeRoom.name}
+                    </span>
+                    <span className="text-xs font-mono text-stone-400">
+                      · {formatArea(activeRoom.areaM2)} · {activeRoom.pieces} Parça
+                    </span>
+                  </div>
+                  <p className="text-xs text-stone-400 truncate">{activeRoom.subtitle}</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2.5 shrink-0">
+                <a
+                  href="/mimari"
+                  className="px-5 py-2.5 bg-white hover:bg-[#efe9df] text-stone-950 text-xs font-bold uppercase tracking-[0.12em] inline-flex items-center gap-1.5 transition whitespace-nowrap"
+                >
+                  <span>Stüdyoda Aç</span>
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                </a>
+                <button
+                  type="button"
+                  onClick={() => onStartLiveAR(activeRoom.productId)}
+                  className="px-4 py-2.5 border border-white/30 hover:border-white text-white text-xs font-semibold uppercase tracking-wider transition whitespace-nowrap"
+                >
+                  AR&apos;da Gör
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* MOBİL ÖZEL ALT PANEL (Görseli Asla Kapatmaz — iPhone & Android İçin Temiz Dokunmatik Düzen) */}
           {mode === 'build' && (
