@@ -2,6 +2,7 @@ import React, { forwardRef, useEffect, useImperativeHandle, useRef } from 'react
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
@@ -21,6 +22,14 @@ import {
   resolveVerticalMove3D,
 } from './surfacePhysics';
 import { getHouseBounds, getWallLengthM, type ArchPlacedObject, type ArchRoomProject, type ArchSelection, type WallId } from './types';
+
+let _rectAreaInitialized = false;
+function ensureRectAreaLightsInit() {
+  if (!_rectAreaInitialized) {
+    RectAreaLightUniformsLib.init();
+    _rectAreaInitialized = true;
+  }
+}
 
 /**
  * High-contrast architectural studio HDR PMREM environment (warm window softboxes + cool skylight + warm oak bounce
@@ -79,22 +88,29 @@ function buildArchStudioEnvironment(renderer: THREE.WebGLRenderer): THREE.WebGLR
   return envRT;
 }
 
-/** Realistic gradient exterior architectural sky dome visible through windows during first-person 'Gez' walkthrough */
+/** Realistic bright airy daylight exterior sky + soft sunlit city/foliage horizon visible through windows in 'Gez' mode */
 function createExteriorSkyDome(): {
   mesh: THREE.Mesh;
-  uniforms: { topColor: { value: THREE.Color }; horizonColor: { value: THREE.Color }; groundColor: { value: THREE.Color } };
+  uniforms: {
+    topColor: { value: THREE.Color };
+    horizonColor: { value: THREE.Color };
+    groundColor: { value: THREE.Color };
+    glowBoost: { value: number };
+  };
   dispose: () => void;
 } {
   const uniforms = {
-    topColor: { value: new THREE.Color(0x6e9bd1) },
-    horizonColor: { value: new THREE.Color(0xefe6d8) },
-    groundColor: { value: new THREE.Color(0xcbc2b4) },
+    topColor: { value: new THREE.Color(0xc8dcf0) },
+    horizonColor: { value: new THREE.Color(0xfffdf8) },
+    groundColor: { value: new THREE.Color(0xdcd9cf) },
+    glowBoost: { value: 1.32 },
   };
-  const geo = new THREE.SphereGeometry(42, 24, 16);
+  const geo = new THREE.SphereGeometry(42, 32, 20);
   const mat = new THREE.ShaderMaterial({
     uniforms,
     side: THREE.BackSide,
     depthWrite: false,
+    toneMapped: false,
     vertexShader: `
       varying vec3 vWorldPos;
       void main() {
@@ -107,13 +123,24 @@ function createExteriorSkyDome(): {
       uniform vec3 topColor;
       uniform vec3 horizonColor;
       uniform vec3 groundColor;
+      uniform float glowBoost;
       varying vec3 vWorldPos;
       void main() {
-        float h = normalize(vWorldPos).y;
+        vec3 d = normalize(vWorldPos);
+        float h = d.y;
+        float az = atan(d.x, d.z);
+        // Subtle misty distant city buildings + treetop terrace foliage silhouettes bathed in bright daylight
+        float cityWave = sin(az * 9.0) * 0.025 + sin(az * 23.0 + 1.4) * 0.014;
+        float treeWave = sin(az * 15.0 + 0.7) * 0.032 + cos(az * 31.0) * 0.015;
         vec3 col = h >= 0.0
-          ? mix(horizonColor, topColor, pow(clamp(h, 0.0, 1.0), 0.55))
-          : mix(horizonColor, groundColor, clamp(-h * 3.5, 0.0, 1.0));
-        gl_FragColor = vec4(col, 1.0);
+          ? mix(horizonColor, topColor, pow(clamp(h, 0.0, 1.0), 0.58))
+          : mix(horizonColor, groundColor, clamp(-h * 3.8, 0.0, 1.0));
+        // Soft sunlit distant skyline & terrace greenery band near eye-level horizon
+        float skylineMask = smoothstep(0.08 + cityWave, -0.01 + cityWave, h) * smoothstep(-0.20, -0.02, h);
+        float foliageMask = smoothstep(-0.01 + treeWave, -0.10 + treeWave, h) * smoothstep(-0.36, -0.12, h);
+        col = mix(col, groundColor * 0.86, skylineMask * 0.34);
+        col = mix(col, vec3(0.58, 0.65, 0.54), foliageMask * 0.44);
+        gl_FragColor = vec4(col * glowBoost, 1.0);
       }
     `,
   });
@@ -841,16 +868,21 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
       const w = host.clientWidth || window.innerWidth;
       const h = host.clientHeight || window.innerHeight - 100;
 
-      const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      ensureRectAreaLightsInit();
+      const renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        powerPreference: 'high-performance',
+        preserveDrawingBuffer: true,
+      });
       // Cap pixelRatio on 4K TVs (>=2200px) to 1.0 to protect Smart TV GPU VRAM; crisp <=1.5 on desktop/laptops
       const targetDpr = window.innerWidth >= 2200 ? 1.0 : Math.min(window.devicePixelRatio || 1, 1.5);
       renderer.setPixelRatio(targetDpr);
       renderer.setSize(w, h);
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.04;
+      renderer.toneMappingExposure = 1.02;
       renderer.shadowMap.enabled = true;
-      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.shadowMap.type = THREE.VSMShadowMap;
       renderer.shadowMap.autoUpdate = false;
       renderer.domElement.style.touchAction = 'none';
 
@@ -872,7 +904,7 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
       const envRT = buildArchStudioEnvironment(renderer);
       scene.environment = envRT.texture;
       if ('environmentIntensity' in scene) {
-        (scene as THREE.Scene & { environmentIntensity: number }).environmentIntensity = 0.56;
+        (scene as THREE.Scene & { environmentIntensity: number }).environmentIntensity = 0.62;
       }
 
       const skyDome = createExteriorSkyDome();
@@ -888,7 +920,7 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
       const hemiLight = new THREE.HemisphereLight(0xeef4fc, 0x9c8873, 0.46);
       scene.add(hemiLight);
 
-      const sunLight = new THREE.DirectionalLight(0xfff4e0, 2.15);
+      const sunLight = new THREE.DirectionalLight(0xfff5e4, 2.25);
       sunLight.castShadow = true;
       sunLight.shadow.mapSize.set(2048, 2048);
       sunLight.shadow.camera.near = 1.0;
@@ -898,8 +930,10 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
       sunLight.shadow.camera.right = sBound;
       sunLight.shadow.camera.top = sBound;
       sunLight.shadow.camera.bottom = -sBound;
-      sunLight.shadow.bias = -0.00025;
-      sunLight.shadow.normalBias = 0.015;
+      sunLight.shadow.bias = -0.0005;
+      sunLight.shadow.normalBias = 0.014;
+      sunLight.shadow.radius = 4.2;
+      sunLight.shadow.blurSamples = 12;
       scene.add(sunLight);
       scene.add(sunLight.target);
 
@@ -926,29 +960,29 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
 
       const gtaoPass = new GTAOPass(scene, camera, w, h);
       gtaoPass.output = GTAOPass.OUTPUT.Default;
-      gtaoPass.blendIntensity = 0.74;
+      gtaoPass.blendIntensity = 0.78;
       gtaoPass.updateGtaoMaterial({
-        radius: 0.38,
-        distanceExponent: 1.55,
-        thickness: 0.85,
+        radius: 0.48,
+        distanceExponent: 1.45,
+        thickness: 0.9,
         scale: 1.0,
-        samples: 12,
-        distanceFallOff: 0.9,
+        samples: 16,
+        distanceFallOff: 0.88,
       });
       gtaoPass.updatePdMaterial({
-        lumaPhi: 8,
+        lumaPhi: 10,
         depthPhi: 2,
         normalPhi: 3,
-        radius: 6,
+        radius: 7,
         rings: 2,
-        samples: 12,
+        samples: 16,
       });
-      // Hide invisible cutaway shadow-ghost meshes & exterior sky dome during GTAO G-buffer pass so corners stay spotless!
+      // Hide invisible cutaway shadow-ghost meshes, contact decals & exterior sky dome during GTAO G-buffer pass so corners stay spotless!
       const origGtaoRender = gtaoPass.render.bind(gtaoPass);
       gtaoPass.render = (r, writeBuf, readBuf, delta, maskActive) => {
         const hiddenForAo: THREE.Object3D[] = [];
         scene.traverse((obj) => {
-          if (obj.visible && (obj.userData?.isShadowGhost || obj.userData?.isSkyDome)) {
+          if (obj.visible && (obj.userData?.isShadowGhost || obj.userData?.isSkyDome || obj.userData?.isContactShadow)) {
             obj.visible = false;
             hiddenForAo.push(obj);
           }
@@ -961,7 +995,7 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
       };
       composer.addPass(gtaoPass);
 
-      const bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.22, 0.42, 1.06);
+      const bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.2, 0.48, 1.05);
       composer.addPass(bloomPass);
 
       const outputPass = new OutputPass();
@@ -1587,19 +1621,22 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
           : 0.64;
       }
 
-      // Sync exterior architectural sky dome gradient with solar time for realistic window vistas in 'Gez' mode!
+      // Sync exterior architectural sky dome gradient with solar time for realistic sunlit balcony vistas in 'Gez' mode!
       if (sol.isNight) {
         eng.skyDome.uniforms.topColor.value.setHex(0x0b1224);
         eng.skyDome.uniforms.horizonColor.value.setHex(0x1f2a44);
         eng.skyDome.uniforms.groundColor.value.setHex(0x14171f);
+        eng.skyDome.uniforms.glowBoost.value = 0.85;
       } else if (isGolden) {
-        eng.skyDome.uniforms.topColor.value.setHex(0x4b6e9e);
-        eng.skyDome.uniforms.horizonColor.value.setHex(0xf5c490);
-        eng.skyDome.uniforms.groundColor.value.setHex(0x9a846c);
+        eng.skyDome.uniforms.topColor.value.setHex(0x88a8cc);
+        eng.skyDome.uniforms.horizonColor.value.setHex(0xffe4c2);
+        eng.skyDome.uniforms.groundColor.value.setHex(0xc8b59f);
+        eng.skyDome.uniforms.glowBoost.value = 1.24;
       } else {
-        eng.skyDome.uniforms.topColor.value.setHex(0x6b9ad2);
-        eng.skyDome.uniforms.horizonColor.value.setHex(0xefe8dc);
-        eng.skyDome.uniforms.groundColor.value.setHex(0xc4bbb0);
+        eng.skyDome.uniforms.topColor.value.setHex(0xb7d2eb);
+        eng.skyDome.uniforms.horizonColor.value.setHex(0xfbf7ef);
+        eng.skyDome.uniforms.groundColor.value.setHex(0xd4cfc4);
+        eng.skyDome.uniforms.glowBoost.value = 1.08;
       }
 
       const span = Math.max(hb.totalW, hb.totalD) * 0.85 + 2.4;
@@ -1631,6 +1668,15 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
       rayAttr.setXYZ(1, hb.centerX, Math.min(1.0, project.ceilingM * 0.35), hb.centerZ);
       rayAttr.needsUpdate = true;
 
+      // Sync window RectAreaLight daylight portals!
+      if (eng.builtRoom?.windowPortalLights) {
+        const portalIntensity = sol.isNight ? 0.22 : isGolden ? 3.8 : 5.2;
+        const portalColor = sol.isNight ? 0x4b6896 : isGolden ? 0xffdfa8 : 0xfffcf6;
+        for (const pl of eng.builtRoom.windowPortalLights) {
+          pl.intensity = portalIntensity;
+          pl.color.setHex(portalColor);
+        }
+      }
       if (eng.builtRoom?.interiorFillLight) {
         eng.builtRoom.interiorFillLight.intensity = sol.isNight ? 1.7 : sol.elevationDeg < 18 ? 0.95 : 0.62;
       }
@@ -1781,6 +1827,7 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
         if (obj.mountMode === 'floor') {
           try {
             const sh = buildContactShadow(clone);
+            sh.userData.isContactShadow = true;
             sh.raycast = () => {};
             root.add(sh);
           } catch {

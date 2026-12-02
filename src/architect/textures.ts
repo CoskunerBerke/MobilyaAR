@@ -116,13 +116,16 @@ export function createFloorTexture(
       ctx.fillRect(0, 0, size, size);
 
       if (kind === 'herringbone_oak') {
+        // Rich architectural Chevron / Herringbone parquet with realistic dark-to-warm walnut/oak plank variation
         const cols = 8;
-        const rows = 16;
+        const rows = 14;
         const cw = size / cols;
         const rh = size / rows;
         for (let r = -2; r < rows + 2; r++) {
           for (let col = 0; col < cols; col++) {
-            const d = (rand() - 0.5) * 26;
+            // Natural wood-board tonal variation (warm honey to rich smoked walnut) + subtle direction sheen shift
+            const dirShift = col % 2 === 0 ? 7 : -7;
+            const d = dirShift + (rand() - 0.5) * 42;
             const x = col * cw;
             const y = r * rh;
             const up = col % 2 === 0;
@@ -143,12 +146,12 @@ export function createFloorTexture(
             ctx.fillStyle = shade(rgb, d);
             ctx.fill();
             ctx.clip();
-            // Natural oak wood-grain fibers oriented along each herringbone plank!
-            for (let g = 0; g < 9; g++) {
-              const t = (g + 0.5) / 9;
-              ctx.strokeStyle = shade(rgb, d + (rand() - 0.5) * 18);
-              ctx.globalAlpha = 0.28;
-              ctx.lineWidth = 1.1 + rand() * 1.4;
+            // Natural oak/walnut wood-grain fibers & subtle cathedral bands along each chevron plank!
+            for (let g = 0; g < 12; g++) {
+              const t = (g + 0.5) / 12;
+              ctx.strokeStyle = shade(rgb, d + (rand() - 0.5) * 24);
+              ctx.globalAlpha = 0.3;
+              ctx.lineWidth = 1.0 + rand() * 1.6;
               ctx.beginPath();
               if (up) {
                 ctx.moveTo(x, y + t * rh);
@@ -161,8 +164,8 @@ export function createFloorTexture(
             }
             ctx.restore();
             ctx.globalAlpha = 1;
-            ctx.strokeStyle = 'rgba(38, 24, 14, 0.26)';
-            ctx.lineWidth = 1.15;
+            ctx.strokeStyle = 'rgba(26, 16, 8, 0.34)';
+            ctx.lineWidth = 1.3;
             ctx.stroke();
           }
         }
@@ -297,7 +300,7 @@ export function createFloorBumpTexture(
 
     if (kind === 'herringbone_oak') {
       const cols = 8;
-      const rows = 16;
+      const rows = 14;
       const cw = size / cols;
       const rh = size / rows;
       for (let r = -2; r < rows + 2; r++) {
@@ -361,6 +364,119 @@ export function createFloorBumpTexture(
         const v = clamp255(192 + (rand() - 0.5) * 44);
         ctx.fillStyle = `rgb(${v},${v},${v})`;
         ctx.fillRect(rand() * size, rand() * size, 3 + rand() * 6, 3 + rand() * 6);
+      }
+    }
+    return c;
+  });
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(rx, ry);
+  tex.anisotropy = 8;
+  tex.needsUpdate = true;
+  TEXTURE_CACHE.set(texKey, tex);
+  return tex;
+}
+
+/**
+ * Generates a realistic architectural floor roughness map (plank-to-plank satin sheen variation
+ * + matte micro-grooves) so sunlit window glare glides realistically across chevron wood & marble!
+ */
+export function createFloorRoughnessTexture(
+  kind: FloorMaterialKind,
+  roomW: number,
+  roomD: number
+): THREE.CanvasTexture {
+  const tileM = kind === 'travertine' || kind === 'marble' ? 1.4 : 1.65;
+  const rx = Number(Math.max(1, roomW / tileM).toFixed(2));
+  const ry = Number(Math.max(1, roomD / tileM).toFixed(2));
+  const baseKey = `floorRough512:${kind}`;
+  const texKey = `${baseKey}:${Math.round(rx * 4)}:${Math.round(ry * 4)}`;
+  const hit = TEXTURE_CACHE.get(texKey);
+  if (hit) {
+    hit.repeat.set(rx, ry);
+    return hit;
+  }
+  const canvas = getCachedCanvas(baseKey, () => {
+    const size = 512;
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const ctx = c.getContext('2d')!;
+    const rand = seededRand(kind.length * 1609 + 53);
+
+    if (kind === 'herringbone_oak') {
+      ctx.fillStyle = 'rgb(88,88,88)'; // ~0.34 satin wood base
+      ctx.fillRect(0, 0, size, size);
+      const cols = 8;
+      const rows = 14;
+      const cw = size / cols;
+      const rh = size / rows;
+      for (let r = -2; r < rows + 2; r++) {
+        for (let col = 0; col < cols; col++) {
+          const x = col * cw;
+          const y = r * rh;
+          const up = col % 2 === 0;
+          ctx.beginPath();
+          if (up) {
+            ctx.moveTo(x, y);
+            ctx.lineTo(x + cw, y + rh);
+            ctx.lineTo(x + cw, y + rh * 2);
+            ctx.lineTo(x, y + rh);
+          } else {
+            ctx.moveTo(x, y + rh);
+            ctx.lineTo(x + cw, y);
+            ctx.lineTo(x + cw, y + rh);
+            ctx.lineTo(x, y + rh * 2);
+          }
+          ctx.closePath();
+          // Alternate plank angle slight satin variation (0.25..0.40) -> catches window specular streaks!
+          const v = clamp255((up ? 74 : 92) + (rand() - 0.5) * 26);
+          ctx.fillStyle = `rgb(${v},${v},${v})`;
+          ctx.fill();
+          ctx.strokeStyle = 'rgb(218,218,218)'; // matte seam groove
+          ctx.lineWidth = 2.0;
+          ctx.stroke();
+        }
+      }
+    } else if (kind === 'plank_oak' || kind === 'plank_walnut') {
+      ctx.fillStyle = 'rgb(96,96,96)';
+      ctx.fillRect(0, 0, size, size);
+      const rows = 8;
+      const rh = size / rows;
+      for (let r = 0; r < rows; r++) {
+        const y = r * rh;
+        const offset = (r % 2) * (size * 0.45);
+        for (let seg = -1; seg <= 2; seg++) {
+          const x = seg * (size * 0.65) + offset;
+          const v = clamp255(84 + (rand() - 0.5) * 26);
+          ctx.fillStyle = `rgb(${v},${v},${v})`;
+          ctx.fillRect(x, y, size * 0.65, rh);
+          ctx.strokeStyle = 'rgb(215,215,215)';
+          ctx.lineWidth = 2.2;
+          ctx.strokeRect(x, y, size * 0.65, rh);
+        }
+      }
+    } else if (kind === 'marble') {
+      ctx.fillStyle = 'rgb(36,36,36)'; // polished marble ~0.14
+      ctx.fillRect(0, 0, size, size);
+      for (let i = 0; i < 60; i++) {
+        const v = clamp255(34 + rand() * 34);
+        ctx.fillStyle = `rgba(${v},${v},${v},0.35)`;
+        ctx.fillRect(rand() * size, rand() * size, 24 + rand() * 64, 14 + rand() * 48);
+      }
+      ctx.strokeStyle = 'rgb(185,185,185)';
+      ctx.lineWidth = 2.4;
+      ctx.strokeRect(0, 0, size / 2, size / 2);
+      ctx.strokeRect(size / 2, size / 2, size / 2, size / 2);
+    } else {
+      const base = kind === 'terrazzo' ? 76 : kind === 'travertine' ? 105 : 138;
+      ctx.fillStyle = `rgb(${base},${base},${base})`;
+      ctx.fillRect(0, 0, size, size);
+      for (let i = 0; i < 160; i++) {
+        const v = clamp255(base + (rand() - 0.5) * 38);
+        ctx.fillStyle = `rgba(${v},${v},${v},0.35)`;
+        ctx.fillRect(rand() * size, rand() * size, 12 + rand() * 36, 12 + rand() * 36);
       }
     }
     return c;
@@ -503,9 +619,27 @@ export function createWallTexture(pattern: WallPattern, colorHex: string, repeat
     ctx.fillRect(0, 0, size, size);
 
     if (pattern === 'smooth') {
-      for (let i = 0; i < 200; i++) {
-        ctx.fillStyle = shade(rgb, (rand() - 0.5) * 6);
-        ctx.fillRect(rand() * size, rand() * size, 3, 3);
+      // Ultra-clean seamless warm architectural matte plaster (fade to same-color alpha 0 so ZERO dark rings ever appear!)
+      for (let i = 0; i < 24; i++) {
+        const x = rand() * size;
+        const y = rand() * size;
+        const r = 48 + rand() * 64;
+        const d = (rand() - 0.5) * 6;
+        const cr = clamp255(rgb[0] + d);
+        const cg = clamp255(rgb[1] + d);
+        const cb = clamp255(rgb[2] + d);
+        for (let ox = -size; ox <= size; ox += size) {
+          for (let oy = -size; oy <= size; oy += size) {
+            const cx = x + ox;
+            const cy = y + oy;
+            if (cx + r < 0 || cx - r > size || cy + r < 0 || cy - r > size) continue;
+            const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+            grad.addColorStop(0, `rgba(${cr},${cg},${cb},0.16)`);
+            grad.addColorStop(1, `rgba(${cr},${cg},${cb},0)`);
+            ctx.fillStyle = grad;
+            ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+          }
+        }
       }
     } else if (pattern === 'boiserie') {
       const pad = 18;

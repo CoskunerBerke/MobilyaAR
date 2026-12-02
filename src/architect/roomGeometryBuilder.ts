@@ -12,7 +12,14 @@ import {
   type PassageStyle,
   type WallId,
 } from './types';
-import { createFloorBumpTexture, createFloorTexture, createLambriWoodTextures, createWallBumpTexture, createWallTexture } from './textures';
+import {
+  createFloorBumpTexture,
+  createFloorRoughnessTexture,
+  createFloorTexture,
+  createLambriWoodTextures,
+  createWallBumpTexture,
+  createWallTexture,
+} from './textures';
 
 export interface WallRuntimeRef {
   side: WallId;
@@ -32,6 +39,7 @@ export interface BuiltRoomResult {
   planLabelsGroup: THREE.Group;
   room3dLabelsGroup: THREE.Group;
   interiorFillLight: THREE.PointLight | null;
+  windowPortalLights: THREE.RectAreaLight[];
   warnings: string[];
   dispose: () => void;
 }
@@ -829,30 +837,24 @@ export function buildArchitecturalRoom(project: ArchRoomProject, roomRoot: THREE
   // 1) Floor & architectural plinth slab (cached texture -> NOT disposed)
   const floorTex = createFloorTexture(project.floorMaterial, project.floorTintHex, W, D);
   const floorBump = createFloorBumpTexture(project.floorMaterial, W, D);
-  const floorRough =
-    project.floorMaterial === 'marble'
-      ? 0.14
-      : project.floorMaterial === 'terrazzo'
-      ? 0.26
-      : project.floorMaterial === 'travertine'
-      ? 0.36
-      : 0.42;
+  const floorRoughMap = createFloorRoughnessTexture(project.floorMaterial, W, D);
   const floorEnv =
     project.floorMaterial === 'marble'
-      ? 0.96
+      ? 1.05
       : project.floorMaterial === 'terrazzo'
-      ? 0.78
+      ? 0.85
       : project.floorMaterial === 'travertine'
-      ? 0.65
-      : 0.58;
+      ? 0.72
+      : 0.78;
 
   const floorGeo = new THREE.PlaneGeometry(W, D);
   const floorMat = new THREE.MeshStandardMaterial({
     map: floorTex,
     bumpMap: floorBump,
-    bumpScale: project.floorMaterial === 'marble' ? 0.003 : 0.0085,
-    roughness: floorRough,
-    metalness: project.floorMaterial === 'marble' ? 0.08 : 0.03,
+    bumpScale: project.floorMaterial === 'marble' ? 0.003 : 0.009,
+    roughness: 1.0,
+    roughnessMap: floorRoughMap,
+    metalness: project.floorMaterial === 'marble' ? 0.08 : 0.04,
     envMapIntensity: floorEnv,
   });
   disposables.push(() => {
@@ -878,14 +880,15 @@ export function buildArchitecturalRoom(project: ArchRoomProject, roomRoot: THREE
   roomRoot.add(slab);
 
   const glassMat = new THREE.MeshStandardMaterial({
-    color: 0xdcf0ff,
+    color: 0xf4f9ff,
     transparent: true,
-    opacity: 0.24,
-    roughness: 0.1,
-    metalness: 0.2,
+    opacity: 0.08,
+    roughness: 0.04,
+    metalness: 0.08,
     depthWrite: false,
     side: THREE.DoubleSide,
   });
+  const windowPortalLights: THREE.RectAreaLight[] = [];
   const shadowOnlyMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
   disposables.push(() => {
     glassMat.dispose();
@@ -1157,6 +1160,14 @@ export function buildArchitecturalRoom(project: ArchRoomProject, roomRoot: THREE
       else addRectangularHole(wallShape, x0, y0, x1, y1);
 
       visualGroup.add(createWindowAssembly(win, cx, y0, wM, hM, T, H, coveOnWall, glassMat, disposables));
+
+      // Real physical RectAreaLight daylight portal inside each window -> casts glossy window sheen across chevron parquet & feeds GPU Path Tracer!
+      const portalLight = new THREE.RectAreaLight(0xfff9f0, 3.4, Math.max(0.4, wM * 0.92), Math.max(0.4, hM * 0.92));
+      portalLight.position.set(cx, y0 + hM * 0.5, 0.05);
+      // RectAreaLight shines along local -Z; rotate 180deg around Y so it shines strictly INWARD (+Z of wallHolder)
+      portalLight.rotation.y = Math.PI;
+      wallHolder.add(portalLight);
+      windowPortalLights.push(portalLight);
     }
 
     for (const door of project.doors.filter((d) => d.wall === ws.side)) {
@@ -1194,8 +1205,8 @@ export function buildArchitecturalRoom(project: ArchRoomProject, roomRoot: THREE
     const wBump = createWallBumpTexture(wallPat);
     const faceMat = new THREE.MeshStandardMaterial({
       map: wTex,
-      bumpMap: wallPat === 'mirror' ? undefined : wBump,
-      bumpScale: wallPat === 'boiserie' ? 0.022 : wallPat === 'stone' || wallPat === 'concrete' ? 0.014 : 0.0045,
+      bumpMap: wallPat === 'mirror' || wallPat === 'smooth' ? undefined : wBump,
+      bumpScale: wallPat === 'boiserie' ? 0.022 : wallPat === 'stone' || wallPat === 'concrete' ? 0.014 : 0.002,
       roughness: wFinish.pattern === 'mirror' ? 0.06 : wFinish.pattern === 'marble' ? 0.2 : 0.88,
       metalness: wFinish.pattern === 'mirror' ? 0.9 : 0.02,
       envMapIntensity: wFinish.pattern === 'mirror' ? 1.25 : wFinish.pattern === 'marble' ? 0.88 : 0.34,
@@ -2098,6 +2109,7 @@ export function buildArchitecturalRoom(project: ArchRoomProject, roomRoot: THREE
     planLabelsGroup,
     room3dLabelsGroup,
     interiorFillLight,
+    windowPortalLights,
     warnings,
     dispose: () => disposables.forEach((fn) => fn()),
   };

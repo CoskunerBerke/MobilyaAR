@@ -4848,7 +4848,7 @@ export const ArchitecturalStudioPage: React.FC = () => {
                     showToast(
                       liveFullRender
                         ? 'Hızlı 3B Taslak moduna geçildi.'
-                        : 'Canlı Full Render (GTAO + Bloom + HDR PBR) aktif — odada gerçek zamanlı gezebilirsiniz.'
+                        : 'Canlı Full Render (60 FPS · Yumuşak VSM Gölge + Pencere Yansıması + GTAO + Bloom) aktif.'
                     );
                   }}
                   className={`px-2 py-1 border text-[10px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 transition ${
@@ -4856,7 +4856,7 @@ export const ArchitecturalStudioPage: React.FC = () => {
                       ? 'border-stone-950 bg-stone-950 text-white hover:bg-stone-800'
                       : 'border-stone-300 bg-white text-stone-700 hover:border-stone-950'
                   }`}
-                  title="Canlı 3B odada gerçek zamanlı Full Render kalitesi (GTAO gölgeleme + Bloom + HDR PBR)"
+                  title="60 FPS sıfır kumlanmalı canlı Full Render kalitesi (VSM yumuşak gölge + pencere yansıması + GTAO + Bloom)"
                 >
                   <Sparkles className="w-3 h-3" />
                   <span className="hidden lg:inline">
