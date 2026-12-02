@@ -12,7 +12,7 @@ import {
   type PassageStyle,
   type WallId,
 } from './types';
-import { createFloorTexture, createLambriWoodTextures, createWallTexture } from './textures';
+import { createFloorBumpTexture, createFloorTexture, createLambriWoodTextures, createWallBumpTexture, createWallTexture } from './textures';
 
 export interface WallRuntimeRef {
   side: WallId;
@@ -828,28 +828,31 @@ export function buildArchitecturalRoom(project: ArchRoomProject, roomRoot: THREE
 
   // 1) Floor & architectural plinth slab (cached texture -> NOT disposed)
   const floorTex = createFloorTexture(project.floorMaterial, project.floorTintHex, W, D);
+  const floorBump = createFloorBumpTexture(project.floorMaterial, W, D);
   const floorRough =
     project.floorMaterial === 'marble'
-      ? 0.16
+      ? 0.14
       : project.floorMaterial === 'terrazzo'
-      ? 0.28
+      ? 0.26
       : project.floorMaterial === 'travertine'
-      ? 0.38
-      : 0.44;
+      ? 0.36
+      : 0.42;
   const floorEnv =
     project.floorMaterial === 'marble'
-      ? 1.05
+      ? 0.96
       : project.floorMaterial === 'terrazzo'
-      ? 0.85
+      ? 0.78
       : project.floorMaterial === 'travertine'
-      ? 0.72
-      : 0.68;
+      ? 0.65
+      : 0.58;
 
   const floorGeo = new THREE.PlaneGeometry(W, D);
   const floorMat = new THREE.MeshStandardMaterial({
     map: floorTex,
+    bumpMap: floorBump,
+    bumpScale: project.floorMaterial === 'marble' ? 0.003 : 0.0085,
     roughness: floorRough,
-    metalness: project.floorMaterial === 'marble' ? 0.08 : 0.04,
+    metalness: project.floorMaterial === 'marble' ? 0.08 : 0.03,
     envMapIntensity: floorEnv,
   });
   disposables.push(() => {
@@ -1186,12 +1189,16 @@ export function buildArchitecturalRoom(project: ArchRoomProject, roomRoot: THREE
 
     const wFinish = project.walls[ws.side];
     const isFullSlatsWall = wFinish.pattern === 'slats';
-    const wTex = createWallTexture(isFullSlatsWall ? 'smooth' : wFinish.pattern, wFinish.colorHex);
+    const wallPat = isFullSlatsWall ? 'smooth' : wFinish.pattern;
+    const wTex = createWallTexture(wallPat, wFinish.colorHex);
+    const wBump = createWallBumpTexture(wallPat);
     const faceMat = new THREE.MeshStandardMaterial({
       map: wTex,
-      roughness: wFinish.pattern === 'mirror' ? 0.08 : wFinish.pattern === 'marble' ? 0.22 : 0.84,
-      metalness: wFinish.pattern === 'mirror' ? 0.88 : 0.02,
-      envMapIntensity: wFinish.pattern === 'mirror' ? 1.25 : wFinish.pattern === 'marble' ? 0.95 : 0.52,
+      bumpMap: wallPat === 'mirror' ? undefined : wBump,
+      bumpScale: wallPat === 'boiserie' ? 0.022 : wallPat === 'stone' || wallPat === 'concrete' ? 0.014 : 0.0045,
+      roughness: wFinish.pattern === 'mirror' ? 0.06 : wFinish.pattern === 'marble' ? 0.2 : 0.88,
+      metalness: wFinish.pattern === 'mirror' ? 0.9 : 0.02,
+      envMapIntensity: wFinish.pattern === 'mirror' ? 1.25 : wFinish.pattern === 'marble' ? 0.88 : 0.34,
     });
     const revealMat = new THREE.MeshStandardMaterial({
       color: new THREE.Color(wFinish.colorHex).multiplyScalar(0.96),
@@ -1225,6 +1232,7 @@ export function buildArchitecturalRoom(project: ArchRoomProject, roomRoot: THREE
     const shadowGhost = new THREE.Mesh(wallGeo, shadowOnlyMat);
     shadowGhost.castShadow = true;
     shadowGhost.visible = false;
+    shadowGhost.userData.isShadowGhost = true;
     shadowGhost.raycast = () => {};
     wallHolder.add(shadowGhost);
 
@@ -1548,6 +1556,7 @@ export function buildArchitecturalRoom(project: ArchRoomProject, roomRoot: THREE
       const aGhost = new THREE.Mesh(aWallGeo, shadowOnlyMat);
       aGhost.castShadow = true;
       aGhost.visible = false;
+      aGhost.userData.isShadowGhost = true;
       aGhost.raycast = () => {};
       aHolder.add(aGhost);
 
@@ -1600,6 +1609,7 @@ export function buildArchitecturalRoom(project: ArchRoomProject, roomRoot: THREE
     const adjCeilGhost = new THREE.Mesh(adjCeilGeo, shadowOnlyMat);
     adjCeilGhost.position.set(rCx, H + 0.04, rCz);
     adjCeilGhost.castShadow = true;
+    adjCeilGhost.userData.isShadowGhost = true;
     adjCeilGhost.raycast = () => {};
     ceilingShadowGhost.add(adjCeilGhost);
   }
@@ -1830,6 +1840,7 @@ export function buildArchitecturalRoom(project: ArchRoomProject, roomRoot: THREE
   const primaryCeilShadowGhost = new THREE.Mesh(ceilGeo, shadowOnlyMat);
   primaryCeilShadowGhost.position.y = H + 0.04;
   primaryCeilShadowGhost.castShadow = true;
+  primaryCeilShadowGhost.userData.isShadowGhost = true;
   primaryCeilShadowGhost.raycast = () => {};
   ceilingShadowGhost.add(primaryCeilShadowGhost);
 
@@ -1837,15 +1848,21 @@ export function buildArchitecturalRoom(project: ArchRoomProject, roomRoot: THREE
   const hasCoveLed = project.curtainCoves.some((c) => c.ledEnabled);
   if (project.recessedSpots || hasCoveLed) {
     const lightHex = project.recessedSpots ? project.spotWarmthHex : project.curtainCoves.find((c) => c.ledEnabled)?.ledColorHex || '#ffe7c2';
-    interiorFillLight = new THREE.PointLight(new THREE.Color(lightHex), 0.85, Math.max(W, D) * 2.1, 1.5);
+    interiorFillLight = new THREE.PointLight(new THREE.Color(lightHex), 0.45, Math.max(W, D) * 2.1, 1.8);
     interiorFillLight.position.set(0, H - 0.28, 0);
     roomRoot.add(interiorFillLight);
   }
 
   if (project.recessedSpots) {
     const spotCol = new THREE.Color(project.spotWarmthHex);
-    const spotRingMat = new THREE.MeshStandardMaterial({ color: 0xe2dfd8, roughness: 0.4, metalness: 0.3 });
-    const spotGlowMat = new THREE.MeshBasicMaterial({ color: spotCol });
+    const spotRingMat = new THREE.MeshStandardMaterial({ color: 0xe2dfd8, roughness: 0.35, metalness: 0.35 });
+    const spotGlowMat = new THREE.MeshStandardMaterial({
+      color: spotCol,
+      emissive: spotCol,
+      emissiveIntensity: 2.1,
+      roughness: 0.2,
+      toneMapped: false,
+    });
     const ringGeo = new THREE.CylinderGeometry(0.055, 0.055, 0.012, 16);
     const bulbGeo = new THREE.CylinderGeometry(0.036, 0.036, 0.014, 14);
     disposables.push(() => {

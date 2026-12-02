@@ -2,7 +2,11 @@ import React, { forwardRef, useEffect, useImperativeHandle, useRef } from 'react
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { getWorldAABBSpan } from '../lib/collision2d';
 import { buildContactShadow } from '../lib/contactShadow';
 import { preparePhotorealMaterial } from '../lib/roomRendering';
@@ -17,6 +21,115 @@ import {
   resolveVerticalMove3D,
 } from './surfacePhysics';
 import { getHouseBounds, getWallLengthM, type ArchPlacedObject, type ArchRoomProject, type ArchSelection, type WallId } from './types';
+
+/**
+ * High-contrast architectural studio HDR PMREM environment (warm window softboxes + cool skylight + warm oak bounce
+ * + rich mid-dark contrast walls) so chrome, brass, piano lacquer, walnut, marble & velvet render with V-Ray depth!
+ */
+function buildArchStudioEnvironment(renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
+  const envScene = new THREE.Scene();
+  envScene.background = new THREE.Color(0x3a3733);
+
+  const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+  // Subtle dark architectural enclosure creates realistic specular contrast on glossy lacquer & metals
+  const shellMat = new THREE.MeshStandardMaterial({ color: 0x3b3833, roughness: 0.9, side: THREE.BackSide });
+  const shell = new THREE.Mesh(boxGeo, shellMat);
+  shell.scale.set(22, 14, 22);
+  shell.position.set(0, 5, 0);
+  envScene.add(shell);
+
+  // Warm wood/travertine floor bounce slab
+  const floorMat = new THREE.MeshBasicMaterial({ color: 0x8a745c });
+  const floor = new THREE.Mesh(boxGeo, floorMat);
+  floor.scale.set(20, 0.2, 20);
+  floor.position.set(0, -1.5, 0);
+  envScene.add(floor);
+
+  const addSoftbox = (
+    pos: [number, number, number],
+    scale: [number, number, number],
+    hex: number,
+    intensity: number
+  ) => {
+    const col = new THREE.Color(hex).multiplyScalar(intensity);
+    const mat = new THREE.MeshBasicMaterial({ color: col });
+    const mesh = new THREE.Mesh(boxGeo, mat);
+    mesh.position.set(...pos);
+    mesh.scale.set(...scale);
+    envScene.add(mesh);
+    return mat;
+  };
+
+  const mats: THREE.Material[] = [shellMat, floorMat];
+  // Main sunlit window softbox (warm architectural daylight)
+  mats.push(addSoftbox([7.5, 4.2, -5.5], [0.2, 5.2, 7.5], 0xfff3de, 3.1));
+  // Secondary skylight window softbox (cool crisp sky reflection)
+  mats.push(addSoftbox([-8.0, 5.0, 4.5], [0.2, 4.6, 6.5], 0xdce8f8, 1.55));
+  // Overhead diffused studio ceiling panel
+  mats.push(addSoftbox([0, 9.6, 0], [9.5, 0.2, 9.5], 0xfaf7f2, 1.4));
+  // Warm accent key strip (catches brass/gold plinths, walnut rails & mirror chrome ferrules)
+  mats.push(addSoftbox([3.0, 2.2, 8.2], [5.0, 2.6, 0.2], 0xffebd2, 1.15));
+
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  pmrem.compileEquirectangularShader();
+  const envRT = pmrem.fromScene(envScene, 0.035);
+  boxGeo.dispose();
+  mats.forEach((m) => m.dispose());
+  pmrem.dispose();
+  return envRT;
+}
+
+/** Realistic gradient exterior architectural sky dome visible through windows during first-person 'Gez' walkthrough */
+function createExteriorSkyDome(): {
+  mesh: THREE.Mesh;
+  uniforms: { topColor: { value: THREE.Color }; horizonColor: { value: THREE.Color }; groundColor: { value: THREE.Color } };
+  dispose: () => void;
+} {
+  const uniforms = {
+    topColor: { value: new THREE.Color(0x6e9bd1) },
+    horizonColor: { value: new THREE.Color(0xefe6d8) },
+    groundColor: { value: new THREE.Color(0xcbc2b4) },
+  };
+  const geo = new THREE.SphereGeometry(42, 24, 16);
+  const mat = new THREE.ShaderMaterial({
+    uniforms,
+    side: THREE.BackSide,
+    depthWrite: false,
+    vertexShader: `
+      varying vec3 vWorldPos;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 topColor;
+      uniform vec3 horizonColor;
+      uniform vec3 groundColor;
+      varying vec3 vWorldPos;
+      void main() {
+        float h = normalize(vWorldPos).y;
+        vec3 col = h >= 0.0
+          ? mix(horizonColor, topColor, pow(clamp(h, 0.0, 1.0), 0.55))
+          : mix(horizonColor, groundColor, clamp(-h * 3.5, 0.0, 1.0));
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.visible = false;
+  mesh.raycast = () => {};
+  mesh.userData.isSkyDome = true;
+  return {
+    mesh,
+    uniforms,
+    dispose: () => {
+      geo.dispose();
+      mat.dispose();
+    },
+  };
+}
 
 interface RoomRect2D {
   cx: number;
@@ -82,6 +195,7 @@ interface Props {
   showGrid: boolean;
   showSunOrb: boolean;
   showDoorArcs: boolean;
+  fullRenderQuality?: boolean;
   autoRotate?: boolean;
   measureMode?: boolean;
   readOnly?: boolean;
@@ -165,6 +279,7 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
       showGrid,
       showSunOrb,
       showDoorArcs,
+      fullRenderQuality = true,
       autoRotate = false,
       measureMode = false,
       readOnly = false,
@@ -193,6 +308,8 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
     showGridRef.current = showGrid;
     const showDoorArcsRef = useRef(showDoorArcs);
     showDoorArcsRef.current = showDoorArcs;
+    const fullRenderRef = useRef(fullRenderQuality);
+    fullRenderRef.current = fullRenderQuality;
     const measureModeRef = useRef(measureMode);
     measureModeRef.current = measureMode;
     const readOnlyRef = useRef(readOnly);
@@ -257,6 +374,10 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
 
     const engineRef = useRef<{
       renderer: THREE.WebGLRenderer;
+      composer: EffectComposer;
+      gtaoPass: GTAOPass;
+      bloomPass: UnrealBloomPass;
+      skyDome: ReturnType<typeof createExteriorSkyDome>;
       scene: THREE.Scene;
       camera: THREE.PerspectiveCamera;
       controls: OrbitControls;
@@ -488,7 +609,13 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
           }
         }
         eng.renderer.shadowMap.needsUpdate = true;
-        eng.renderer.render(eng.scene, eng.camera);
+        if (fullRenderRef.current && camModeRef.current !== 'plan') {
+          eng.gtaoPass.enabled = true;
+          eng.bloomPass.enabled = true;
+          eng.composer.render();
+        } else {
+          eng.renderer.render(eng.scene, eng.camera);
+        }
         const url = eng.renderer.domElement.toDataURL('image/jpeg', 0.94);
         eng.selBox.visible = prevSel;
         eng.guidesGroup.visible = prevGuides;
@@ -499,7 +626,7 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
           eng.builtRoom.planOverlayGroup.visible = prevOverlay;
           eng.builtRoom.room3dLabelsGroup.visible = prev3dLbl;
         }
-        eng.renderer.render(eng.scene, eng.camera);
+        eng.scheduleRender(false);
         return url;
       },
       getExportContext: () => {
@@ -721,7 +848,7 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
       renderer.setSize(w, h);
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.12;
+      renderer.toneMappingExposure = 1.04;
       renderer.shadowMap.enabled = true;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       renderer.shadowMap.autoUpdate = false;
@@ -739,18 +866,17 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
       renderer.domElement.addEventListener('webglcontextrestored', onContextRestored, false);
 
       const scene = new THREE.Scene();
-      scene.background = new THREE.Color(0xe8e5de);
+      scene.background = new THREE.Color(0xddd8ce);
 
-      // Authentic studio PMREM interior reflections so brass, chrome, marble, glass, lacquer & satin wood look full-render quality!
-      const pmrem = new THREE.PMREMGenerator(renderer);
-      const roomEnv = new RoomEnvironment();
-      const envRT = pmrem.fromScene(roomEnv, 0.04);
-      roomEnv.dispose();
-      pmrem.dispose();
+      // High-contrast architectural studio HDR PMREM environment (warm window softboxes + cool skylight + warm oak bounce)
+      const envRT = buildArchStudioEnvironment(renderer);
       scene.environment = envRT.texture;
       if ('environmentIntensity' in scene) {
-        (scene as THREE.Scene & { environmentIntensity: number }).environmentIntensity = 0.78;
+        (scene as THREE.Scene & { environmentIntensity: number }).environmentIntensity = 0.56;
       }
+
+      const skyDome = createExteriorSkyDome();
+      scene.add(skyDome.mesh);
 
       const camera = new THREE.PerspectiveCamera(42, w / Math.max(1, h), 0.08, 90);
       const controls = new OrbitControls(camera, renderer.domElement);
@@ -758,10 +884,11 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
       controls.rotateSpeed = 0.78;
       controls.zoomSpeed = 0.95;
 
-      const hemiLight = new THREE.HemisphereLight(0xfafcff, 0xc7bfb2, 0.94);
+      // V-Ray balanced key-to-fill architectural lighting: rich directional shadows + zero blown-out walls!
+      const hemiLight = new THREE.HemisphereLight(0xeef4fc, 0x9c8873, 0.46);
       scene.add(hemiLight);
 
-      const sunLight = new THREE.DirectionalLight(0xfff7ea, 1.98);
+      const sunLight = new THREE.DirectionalLight(0xfff4e0, 2.15);
       sunLight.castShadow = true;
       sunLight.shadow.mapSize.set(2048, 2048);
       sunLight.shadow.camera.near = 1.0;
@@ -771,14 +898,74 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
       sunLight.shadow.camera.right = sBound;
       sunLight.shadow.camera.top = sBound;
       sunLight.shadow.camera.bottom = -sBound;
-      sunLight.shadow.bias = -0.00028;
-      sunLight.shadow.normalBias = 0.016;
+      sunLight.shadow.bias = -0.00025;
+      sunLight.shadow.normalBias = 0.015;
       scene.add(sunLight);
       scene.add(sunLight.target);
 
-      const bounceLight = new THREE.DirectionalLight(0xf4f0e8, 0.48);
+      const bounceLight = new THREE.DirectionalLight(0xeef2fa, 0.22);
       bounceLight.position.set(-5, 3.8, 4);
       scene.add(bounceLight);
+
+      // Real-time Full-Render Post-Processing Composer (4x MSAA HalfFloat + GTAO Ambient Occlusion + subtle HDR Bloom + ACES Output)
+      const rtSamples = renderer.capabilities.isWebGL2 ? 4 : 0;
+      const renderTarget = new THREE.WebGLRenderTarget(
+        Math.max(2, Math.round(w * targetDpr)),
+        Math.max(2, Math.round(h * targetDpr)),
+        {
+          type: THREE.HalfFloatType,
+          samples: rtSamples,
+        }
+      );
+      const composer = new EffectComposer(renderer, renderTarget);
+      composer.setPixelRatio(targetDpr);
+      composer.setSize(w, h);
+
+      const renderPass = new RenderPass(scene, camera);
+      composer.addPass(renderPass);
+
+      const gtaoPass = new GTAOPass(scene, camera, w, h);
+      gtaoPass.output = GTAOPass.OUTPUT.Default;
+      gtaoPass.blendIntensity = 0.74;
+      gtaoPass.updateGtaoMaterial({
+        radius: 0.38,
+        distanceExponent: 1.55,
+        thickness: 0.85,
+        scale: 1.0,
+        samples: 12,
+        distanceFallOff: 0.9,
+      });
+      gtaoPass.updatePdMaterial({
+        lumaPhi: 8,
+        depthPhi: 2,
+        normalPhi: 3,
+        radius: 6,
+        rings: 2,
+        samples: 12,
+      });
+      // Hide invisible cutaway shadow-ghost meshes & exterior sky dome during GTAO G-buffer pass so corners stay spotless!
+      const origGtaoRender = gtaoPass.render.bind(gtaoPass);
+      gtaoPass.render = (r, writeBuf, readBuf, delta, maskActive) => {
+        const hiddenForAo: THREE.Object3D[] = [];
+        scene.traverse((obj) => {
+          if (obj.visible && (obj.userData?.isShadowGhost || obj.userData?.isSkyDome)) {
+            obj.visible = false;
+            hiddenForAo.push(obj);
+          }
+        });
+        try {
+          origGtaoRender(r, writeBuf, readBuf, delta, maskActive);
+        } finally {
+          for (let i = 0; i < hiddenForAo.length; i++) hiddenForAo[i].visible = true;
+        }
+      };
+      composer.addPass(gtaoPass);
+
+      const bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.22, 0.42, 1.06);
+      composer.addPass(bloomPass);
+
+      const outputPass = new OutputPass();
+      composer.addPass(outputPass);
 
       const sunOrbGroup = new THREE.Group();
       const orbGeo = new THREE.SphereGeometry(0.26, 16, 16);
@@ -934,6 +1121,10 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
 
       const eng = {
         renderer,
+        composer,
+        gtaoPass,
+        bloomPass,
+        skyDome,
         scene,
         camera,
         controls,
@@ -1171,7 +1362,16 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
           eng.shadowsDirty = false;
         }
 
-        renderer.render(scene, camera);
+        skyDome.mesh.visible = mode === 'inside';
+
+        if (fullRenderRef.current && mode !== 'plan') {
+          // Keep 60fps silky during live pointer drag by pausing heavy GTAO until drop; full GTAO+Bloom during orbit & walkthrough!
+          gtaoPass.enabled = !dragRef.current;
+          bloomPass.enabled = true;
+          composer.render();
+        } else {
+          renderer.render(scene, camera);
+        }
       };
 
       eng.scheduleRender = (dirtyShadows = false) => {
@@ -1197,6 +1397,10 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
         camera.aspect = nw / Math.max(1, nh);
         camera.updateProjectionMatrix();
         renderer.setSize(nw, nh);
+        composer.setPixelRatio(dpr);
+        composer.setSize(nw, nh);
+        gtaoPass.setSize(nw, nh);
+        bloomPass.setSize(nw, nh);
         eng.scheduleRender(false);
       };
       const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onResize) : null;
@@ -1226,6 +1430,12 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
         clearTransientGroup(measureGroup);
         labelTexCache.forEach((t) => t.dispose());
         labelTexCache.clear();
+        skyDome.dispose();
+        gtaoPass.dispose();
+        bloomPass.dispose();
+        outputPass.dispose();
+        composer.dispose();
+        renderTarget.dispose();
         envRT.dispose();
         controls.dispose();
         renderer.dispose();
@@ -1365,18 +1575,34 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
       eng.sunLight.position.set(hb.centerX + sol.sunPosition.x, sol.sunPosition.y, hb.centerZ + sol.sunPosition.z);
       eng.sunLight.target.position.set(hb.centerX, project.ceilingM * 0.2, hb.centerZ);
       eng.sunLight.color.copy(sol.sunColor);
-      eng.sunLight.intensity = sol.isNight ? 0.16 : sol.effectiveSunIntensity * 1.12;
+      eng.sunLight.intensity = sol.isNight ? 0.14 : sol.effectiveSunIntensity * 1.18;
 
-      eng.renderer.toneMappingExposure = sol.isNight ? 1.04 : sol.elevationDeg < 22 ? 1.15 : 1.12;
+      const isGolden = !sol.isNight && sol.elevationDeg < 22;
+      eng.renderer.toneMappingExposure = sol.isNight ? 0.98 : isGolden ? 1.05 : 1.04;
       if ('environmentIntensity' in eng.scene) {
         (eng.scene as THREE.Scene & { environmentIntensity: number }).environmentIntensity = sol.isNight
-          ? 0.34
-          : sol.elevationDeg < 22
-          ? 0.66
-          : 0.78;
+          ? 0.3
+          : isGolden
+          ? 0.54
+          : 0.64;
       }
 
-      const span = Math.max(hb.totalW, hb.totalD) * 0.95 + 3.2;
+      // Sync exterior architectural sky dome gradient with solar time for realistic window vistas in 'Gez' mode!
+      if (sol.isNight) {
+        eng.skyDome.uniforms.topColor.value.setHex(0x0b1224);
+        eng.skyDome.uniforms.horizonColor.value.setHex(0x1f2a44);
+        eng.skyDome.uniforms.groundColor.value.setHex(0x14171f);
+      } else if (isGolden) {
+        eng.skyDome.uniforms.topColor.value.setHex(0x4b6e9e);
+        eng.skyDome.uniforms.horizonColor.value.setHex(0xf5c490);
+        eng.skyDome.uniforms.groundColor.value.setHex(0x9a846c);
+      } else {
+        eng.skyDome.uniforms.topColor.value.setHex(0x6b9ad2);
+        eng.skyDome.uniforms.horizonColor.value.setHex(0xefe8dc);
+        eng.skyDome.uniforms.groundColor.value.setHex(0xc4bbb0);
+      }
+
+      const span = Math.max(hb.totalW, hb.totalD) * 0.85 + 2.4;
       eng.sunLight.shadow.camera.left = -span;
       eng.sunLight.shadow.camera.right = span;
       eng.sunLight.shadow.camera.top = span;
@@ -1386,10 +1612,10 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
 
       eng.hemiLight.color.copy(sol.skyColor);
       eng.hemiLight.groundColor.copy(sol.groundColor);
-      eng.hemiLight.intensity = sol.effectiveHemiIntensity;
+      eng.hemiLight.intensity = sol.isNight ? 0.24 : isGolden ? 0.48 : 0.56;
 
       eng.bounceLight.position.set(hb.centerX - sol.sunPosition.x * 0.5, 4.5, hb.centerZ - sol.sunPosition.z * 0.5);
-      eng.bounceLight.intensity = sol.isNight ? 0.18 : 0.48;
+      eng.bounceLight.intensity = sol.isNight ? 0.12 : 0.28;
 
       const orbDist = Math.max(hb.totalW, hb.totalD) * 0.76 + 2.4;
       const orbPos = sol.sunDirWorld.clone().multiplyScalar(orbDist);
@@ -1406,7 +1632,7 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
       rayAttr.needsUpdate = true;
 
       if (eng.builtRoom?.interiorFillLight) {
-        eng.builtRoom.interiorFillLight.intensity = sol.isNight ? 1.75 : sol.elevationDeg < 18 ? 1.22 : 0.82;
+        eng.builtRoom.interiorFillLight.intensity = sol.isNight ? 1.7 : sol.elevationDeg < 18 ? 0.95 : 0.62;
       }
       eng.scheduleRender(true);
     }, [project.sun, project.widthM, project.depthM, project.ceilingM, showSunOrb, cameraMode, archKey]);
@@ -1417,7 +1643,7 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
         measureHoverRef.current = null;
       }
       engineRef.current?.scheduleRender(false);
-    }, [selection, showGrid, showDoorArcs, project.showCeiling, measureMode]);
+    }, [selection, showGrid, showDoorArcs, fullRenderQuality, project.showCeiling, measureMode]);
 
     useEffect(() => {
       applyCameraPreset(cameraMode);

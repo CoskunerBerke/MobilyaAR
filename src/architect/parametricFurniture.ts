@@ -47,8 +47,20 @@ export function buildParametricObject3D(
       roughness: 0.34,
       metalness: 0.65,
     });
-    const fireGlowMat = new THREE.MeshBasicMaterial({ color: 0xff8c2b });
-    const fireCoreMat = new THREE.MeshBasicMaterial({ color: 0xffd166 });
+    const fireGlowMat = new THREE.MeshStandardMaterial({
+      color: 0xff8c2b,
+      emissive: 0xff7b1c,
+      emissiveIntensity: 2.2,
+      roughness: 0.4,
+      toneMapped: false,
+    });
+    const fireCoreMat = new THREE.MeshStandardMaterial({
+      color: 0xffd166,
+      emissive: 0xffc84d,
+      emissiveIntensity: 2.8,
+      roughness: 0.3,
+      toneMapped: false,
+    });
     const glassMat = new THREE.MeshStandardMaterial({
       color: 0xf4f9ff,
       transparent: true,
@@ -97,8 +109,20 @@ export function buildParametricObject3D(
       metalness: 0.05,
     });
     const darkMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(accentHex || '#1e1e20'), roughness: 0.36, metalness: 0.55 });
-    const fireGlowMat = new THREE.MeshBasicMaterial({ color: 0xff8c2b });
-    const fireCoreMat = new THREE.MeshBasicMaterial({ color: 0xffd166 });
+    const fireGlowMat = new THREE.MeshStandardMaterial({
+      color: 0xff8c2b,
+      emissive: 0xff7b1c,
+      emissiveIntensity: 2.2,
+      roughness: 0.4,
+      toneMapped: false,
+    });
+    const fireCoreMat = new THREE.MeshStandardMaterial({
+      color: 0xffd166,
+      emissive: 0xffc84d,
+      emissiveIntensity: 2.8,
+      roughness: 0.3,
+      toneMapped: false,
+    });
     const glassMat = new THREE.MeshStandardMaterial({
       color: 0xfff5e8,
       transparent: true,
@@ -158,8 +182,20 @@ export function buildParametricObject3D(
       roughness: 0.42,
       metalness: 0.55,
     });
-    const fireGlowMat = new THREE.MeshBasicMaterial({ color: 0xff8c2b });
-    const fireCoreMat = new THREE.MeshBasicMaterial({ color: 0xffd166 });
+    const fireGlowMat = new THREE.MeshStandardMaterial({
+      color: 0xff8c2b,
+      emissive: 0xff7b1c,
+      emissiveIntensity: 2.2,
+      roughness: 0.4,
+      toneMapped: false,
+    });
+    const fireCoreMat = new THREE.MeshStandardMaterial({
+      color: 0xffd166,
+      emissive: 0xffc84d,
+      emissiveIntensity: 2.8,
+      roughness: 0.3,
+      toneMapped: false,
+    });
     const glassMat = new THREE.MeshStandardMaterial({
       color: 0xfff5e8,
       transparent: true,
