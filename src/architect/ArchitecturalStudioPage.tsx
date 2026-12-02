@@ -224,8 +224,14 @@ export const ArchitecturalStudioPage: React.FC = () => {
     const lastId = loadActiveClientId();
     return lastId && saved.some((c) => c.id === lastId) ? lastId : null;
   });
+  const incomingCameraSession = useMemo(() => {
+    if (typeof window === 'undefined') return null;
+    const q = new URLSearchParams(window.location.search);
+    const cam = (q.get('kamera') || '').trim();
+    return cam || null;
+  }, []);
   const [clientModalOpen, setClientModalOpen] = useState<boolean>(false);
-  const [welcomeModalOpen, setWelcomeModalOpen] = useState<boolean>(true);
+  const [welcomeModalOpen, setWelcomeModalOpen] = useState<boolean>(() => !incomingCameraSession);
   const [searchPaletteOpen, setSearchPaletteOpen] = useState<boolean>(false);
   const [exportMenuOpen, setExportMenuOpen] = useState<boolean>(false);
   const [clientReportOpen, setClientReportOpen] = useState<boolean>(false);
@@ -300,7 +306,9 @@ export const ArchitecturalStudioPage: React.FC = () => {
     () => clientProjects.find((c) => c.id === activeClientId) || null,
     [clientProjects, activeClientId]
   );
-  const [activeTab, setActiveTab] = useState<StudioTab>('room');
+  const [activeTab, setActiveTab] = useState<StudioTab>(() =>
+    incomingCameraSession ? 'pinterest' : 'room'
+  );
   // Single-open accordion prevents giant vertical scroll walls while keeping every feature 1 tap away
   const [openRoomSection, setOpenRoomSection] = useState<RoomAccordion | null>('dims');
   const toggleSection = (key: RoomAccordion) =>
@@ -323,7 +331,7 @@ export const ArchitecturalStudioPage: React.FC = () => {
   const [showGrid, setShowGrid] = useState(true);
   const [showSunOrb, setShowSunOrb] = useState(false);
   const [showDoorArcs, setShowDoorArcs] = useState(true);
-  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState<boolean>(() => Boolean(incomingCameraSession));
   const [desktopLeftOpen, setDesktopLeftOpen] = useState(true);
   const [rightPanelOpen, setRightPanelOpen] = useState(true);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
@@ -3470,6 +3478,7 @@ export const ArchitecturalStudioPage: React.FC = () => {
         project={project}
         activeTargetRoomId={activeRoomId}
         resetSignal={pinterestResetSignal}
+        incomingCameraSession={incomingCameraSession}
         onTargetRoomChange={(rid) => selectActiveRoom(rid, 'eye')}
         onQuickCreateRoom={(kind) => {
           const parentId = activeRoomId && activeRoomId !== 'main' ? 'main' : 'main';

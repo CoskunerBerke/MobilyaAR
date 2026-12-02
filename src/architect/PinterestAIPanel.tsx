@@ -1,10 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { QRCodeSVG } from 'qrcode.react';
 import {
   BookmarkPlus,
   Camera,
   Check,
   ChevronDown,
   ChevronRight,
+  Copy,
   Crop,
   Download,
   Image as ImageIcon,
@@ -13,7 +16,9 @@ import {
   MousePointerClick,
   Palette,
   Plus,
+  QrCode,
   SlidersHorizontal,
+  Smartphone,
   Sparkles,
   Trash2,
   Upload,
@@ -24,6 +29,7 @@ import { findOpenSpawnPosition, type OBB2D } from '../lib/collision2d';
 import { normalizeRoomPhoto } from '../lib/roomRendering';
 import { generateFurniture3DServerless, fetchProduct3DConfig } from '../lib/product3dClient';
 import { getMembershipState } from '../lib/membership';
+import { getPublicOrigin } from '../lib/server';
 import { NumericInput } from './NumericInput';
 import {
   analyzePinterestRoom,
@@ -173,6 +179,8 @@ interface Props {
   activeTargetRoomId?: string;
   /** Incremented whenever the user clicks "Tümünü Sil & Baştan Başla" so stale detected items/photos never linger */
   resetSignal?: number;
+  /** Present when the user scanned the PC QR code (?kamera=cam-...) to shoot room photos on their phone */
+  incomingCameraSession?: string | null;
   onTargetRoomChange?: (roomId: string) => void;
   onQuickCreateRoom?: (kind: RoomKind) => string | undefined;
   onApplySingleMaterial?: (mat: PinterestMaterialEntry, targetRoomId?: string) => void;
@@ -397,10 +405,31 @@ const WALL_ANCHORABLE_FLOOR_KINDS = new Set<ParametricFurnitureKind>([
   'bathtub',
 ]);
 
+function isTouchMobileDevice(): boolean {
+  if (typeof window === 'undefined') return false;
+  const uaMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+  const coarseNoHover =
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(pointer: coarse) and (hover: none)').matches;
+  return uaMobile || coarseNoHover;
+}
+
+function createCameraSessionId(): string {
+  try {
+    const arr = new Uint8Array(6);
+    crypto.getRandomValues(arr);
+    const hex = Array.from(arr, (b) => b.toString(16).padStart(2, '0')).join('');
+    return `cam-${hex}`;
+  } catch {
+    return `cam-${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-4)}`;
+  }
+}
+
 export const PinterestAIPanel: React.FC<Props> = ({
   project,
   activeTargetRoomId,
   resetSignal = 0,
+  incomingCameraSession = null,
   onTargetRoomChange,
   onQuickCreateRoom,
   onApplySingleMaterial,
@@ -427,8 +456,27 @@ export const PinterestAIPanel: React.FC<Props> = ({
 
   // Multi-photo cumulative Pinterest inspiration & material pool!
   const [photos, setPhotos] = useState<PinterestSourcePhoto[]>([]);
+  const photosLenRef = useRef<number>(0);
+  photosLenRef.current = photos.length;
   const [activePhotoId, setActivePhotoId] = useState<string | null>(null);
   const nextPhotoNumRef = useRef(1);
+
+  // PC <-> Phone QR Camera Bridge state
+  const [cameraQrOpen, setCameraQrOpen] = useState(false);
+  const [cameraQrSessionId, setCameraQrSessionId] = useState<string>(() => createCameraSessionId());
+  const [cameraQrCopied, setCameraQrCopied] = useState(false);
+  const [cameraQrReceivedCount, setCameraQrReceivedCount] = useState(0);
+  const [cameraQrSyncOnline, setCameraQrSyncOnline] = useState<'checking' | 'live' | 'direct'>('checking');
+  const seenRemotePhotoIdsRef = useRef<Set<string>>(new Set());
+  const directCameraInputRef = useRef<HTMLInputElement | null>(null);
+  const pcFallbackFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Mobile sheet shown when user enters /mimari?kamera=... by scanning PC QR
+  const [mobileCaptureOpen, setMobileCaptureOpen] = useState<boolean>(() => Boolean(incomingCameraSession));
+  const [mobileUploading, setMobileUploading] = useState(false);
+  const [mobileSentCount, setMobileSentCount] = useState(0);
+  const [mobileSyncState, setMobileSyncState] = useState<'idle' | 'sent' | 'local_only'>('idle');
+  const [mobileLastPreview, setMobileLastPreview] = useState<string | null>(null);
   const [materialPool, setMaterialPool] = useState<PinterestMaterialEntry[]>([]);
   const [poolFilter, setPoolFilter] = useState<'all' | string>('all');
   const [showAddMaterialForm, setShowAddMaterialForm] = useState(false);
@@ -1856,40 +1904,151 @@ export const PinterestAIPanel: React.FC<Props> = ({
     }
   };
 
+  const appendInspirationDataUrl = (dataUrl: string, customToast?: string) => {
+    const photoIdx = nextPhotoNumRef.current++;
+    const newPhoto: PinterestSourcePhoto = {
+      id: `ph-${Date.now()}-${photoIdx}`,
+      index: photoIdx,
+      dataUrl,
+      style: null,
+      analyzed: false,
+    };
+    const hadExisting = photosLenRef.current > 0;
+    if (!hadExisting) {
+      // Guarantee ZERO stale ghost items from an earlier cleared session!
+      setDetected([]);
+      setMaterialPool([]);
+      setJobs({});
+      setPoolFilter('all');
+    }
+    setPhotos((prev) => [...prev, newPhoto]);
+    setActivePhotoId(newPhoto.id);
+    setUserFocusPrompt('');
+    setPanelTab('setup');
+    if (customToast) {
+      onToast(customToast);
+    } else if (hadExisting) {
+      onToast(`Foto ${photoIdx} eklendi — yeni oda olarak kurmak için "+ Yeni Oda Ekle" kullanabilirsin.`);
+    }
+    setQaResult(null);
+    bestQaRef.current = null;
+    setDrawMode('off');
+    setDraftBox(null);
+    setStatusBanner(null);
+  };
+
   const handleUploadInspiration = async (file: File | null) => {
     if (!file) return;
     try {
       const norm = await normalizeRoomPhoto(file, 1400);
-      const photoIdx = nextPhotoNumRef.current++;
-      const newPhoto: PinterestSourcePhoto = {
-        id: `ph-${Date.now()}-${photoIdx}`,
-        index: photoIdx,
-        dataUrl: norm.dataUrl,
-        style: null,
-        analyzed: false,
-      };
-      const hadExisting = photos.length > 0;
-      if (!hadExisting) {
-        // Guarantee ZERO stale ghost items from an earlier cleared session!
-        setDetected([]);
-        setMaterialPool([]);
-        setJobs({});
-        setPoolFilter('all');
-      }
-      setPhotos((prev) => [...prev, newPhoto]);
-      setActivePhotoId(newPhoto.id);
-      setUserFocusPrompt('');
-      setPanelTab('setup');
-      if (hadExisting) {
-        onToast(`Foto ${photoIdx} eklendi — yeni oda olarak kurmak için "+ Yeni Oda Ekle" kullanabilirsin.`);
-      }
-      setQaResult(null);
-      bestQaRef.current = null;
-      setDrawMode('off');
-      setDraftBox(null);
-      setStatusBanner(null);
+      appendInspirationDataUrl(norm.dataUrl);
     } catch {
       onToast('Fotoğraf okunamadı — lütfen JPG/PNG/WebP seçin.');
+    }
+  };
+
+  const openCameraQrModal = () => {
+    const nextSession = createCameraSessionId();
+    seenRemotePhotoIdsRef.current.clear();
+    setCameraQrSessionId(nextSession);
+    setCameraQrCopied(false);
+    setCameraQrReceivedCount(0);
+    setCameraQrSyncOnline('checking');
+    setCameraQrOpen(true);
+  };
+
+  const handleCameraButtonClick = () => {
+    if (isTouchMobileDevice()) {
+      directCameraInputRef.current?.click();
+      return;
+    }
+    openCameraQrModal();
+  };
+
+  const cameraQrUrl = `${getPublicOrigin()}/mimari?kamera=${encodeURIComponent(cameraQrSessionId)}`;
+
+  useEffect(() => {
+    if (!cameraQrOpen) return;
+    let cancelled = false;
+
+    const pollOnce = async () => {
+      try {
+        const res = await fetch(
+          `/api/projects?action=pollPhonePhoto&session=${encodeURIComponent(cameraQrSessionId)}`,
+          { cache: 'no-store' }
+        );
+        if (cancelled) return;
+        if (!res.ok) {
+          setCameraQrSyncOnline('direct');
+          return;
+        }
+        const json = await res.json();
+        if (cancelled) return;
+        if (json?.ok) {
+          setCameraQrSyncOnline('live');
+          const list = Array.isArray(json.photos) ? json.photos : [];
+          for (const item of list) {
+            if (!item?.id || typeof item.dataUrl !== 'string') continue;
+            if (seenRemotePhotoIdsRef.current.has(item.id)) continue;
+            seenRemotePhotoIdsRef.current.add(item.id);
+            appendInspirationDataUrl(
+              item.dataUrl,
+              'Telefondan çekilen fotoğraf otomatik olarak bilgisayara aktarıldı!'
+            );
+            setCameraQrReceivedCount((c) => c + 1);
+          }
+        }
+      } catch {
+        if (!cancelled) setCameraQrSyncOnline('direct');
+      }
+    };
+
+    void pollOnce();
+    const timer = window.setInterval(() => {
+      void pollOnce();
+    }, 2200);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [cameraQrOpen, cameraQrSessionId]);
+
+  const handleMobileQrFilePicked = async (file: File | null) => {
+    if (!file) return;
+    setMobileUploading(true);
+    try {
+      const norm = await normalizeRoomPhoto(file, 1400);
+      appendInspirationDataUrl(norm.dataUrl);
+      setMobileLastPreview(norm.dataUrl);
+
+      const session = (incomingCameraSession || '').trim();
+      const canSyncToPc = /^cam-[a-z0-9_-]{6,36}$/i.test(session);
+      if (canSyncToPc) {
+        try {
+          const resp = await fetch('/api/projects?action=uploadPhonePhoto', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ session, dataUrl: norm.dataUrl }),
+          });
+          const data = await resp.json().catch(() => null);
+          if (resp.ok && data?.ok) {
+            setMobileSentCount((c) => c + 1);
+            setMobileSyncState('sent');
+            onToast('Fotoğraf bilgisayarına gönderildi!');
+          } else {
+            setMobileSyncState('local_only');
+          }
+        } catch {
+          setMobileSyncState('local_only');
+        }
+      } else {
+        setMobileSyncState('local_only');
+      }
+    } catch {
+      onToast('Fotoğraf okunamadı — lütfen tekrar deneyin.');
+    } finally {
+      setMobileUploading(false);
     }
   };
 
@@ -2754,8 +2913,41 @@ export const PinterestAIPanel: React.FC<Props> = ({
                 }}
               />
             </label>
+            <button
+              type="button"
+              onClick={handleCameraButtonClick}
+              className="shrink-0 w-16 h-12 border border-stone-950 bg-stone-950 hover:bg-stone-800 text-white flex flex-col items-center justify-center gap-0.5 text-[9px] font-semibold transition"
+              title="Telefonla fotoğraf çek (PC'de QR kod açılır)"
+            >
+              <QrCode className="w-3.5 h-3.5" />
+              <span>QR Çek</span>
+            </button>
           </div>
         )}
+
+        {/* Gizli yerel kamera / dosya inputları (mobilde direkt kamera, PC QR modalında yedek dosya seçici) */}
+        <input
+          ref={directCameraInputRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          className="hidden"
+          onChange={(e) => {
+            handleUploadInspiration(e.target.files?.[0] || null);
+            e.currentTarget.value = '';
+          }}
+        />
+        <input
+          ref={pcFallbackFileInputRef}
+          type="file"
+          accept="image/*"
+          className="hidden"
+          onChange={(e) => {
+            handleUploadInspiration(e.target.files?.[0] || null);
+            e.currentTarget.value = '';
+            setCameraQrOpen(false);
+          }}
+        />
 
         {!photoDataUrl ? (
           <div className="space-y-2">
@@ -2781,20 +2973,15 @@ export const PinterestAIPanel: React.FC<Props> = ({
                 }}
               />
             </label>
-            <label className="w-full py-2 border border-stone-950 bg-stone-950 hover:bg-stone-800 text-white text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition">
-              <Camera className="w-3.5 h-3.5" />
+            <button
+              type="button"
+              onClick={handleCameraButtonClick}
+              className="w-full py-2.5 px-3 border border-stone-950 bg-stone-950 hover:bg-stone-800 text-white text-[11px] font-semibold flex items-center justify-center gap-2 cursor-pointer transition"
+            >
+              <Camera className="w-3.5 h-3.5 shrink-0" />
               <span>Tablet / Telefon Kamerasıyla Fotoğraf Çek</span>
-              <input
-                type="file"
-                accept="image/*"
-                capture="environment"
-                className="hidden"
-                onChange={(e) => {
-                  handleUploadInspiration(e.target.files?.[0] || null);
-                  e.currentTarget.value = '';
-                }}
-              />
-            </label>
+              <QrCode className="w-3.5 h-3.5 shrink-0 text-[#e2c297]" />
+            </button>
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -3926,6 +4113,243 @@ export const PinterestAIPanel: React.FC<Props> = ({
           </div>
         )}
       </div>
+
+      {/* PC -> Telefon QR ile Fotoğraf Çek Modalı (document.body portal ile tüm katmanların üstünde) */}
+      {cameraQrOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[90] bg-black/75 flex items-center justify-center p-4"
+            onClick={() => setCameraQrOpen(false)}
+          >
+          <div
+            className="bg-white border border-stone-300 max-w-sm w-full overflow-hidden shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-3.5 bg-stone-950 text-white flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Smartphone className="w-4 h-4 text-[#e2c297] shrink-0" />
+                <span className="font-display font-bold text-sm truncate">
+                  Telefon Kamerasıyla Fotoğraf Çek
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCameraQrOpen(false)}
+                aria-label="QR penceresini kapat"
+                className="p-1 text-stone-400 hover:text-white transition"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <div className="bg-[#faf8f4] border border-stone-200 p-4 flex flex-col items-center justify-center gap-3">
+                <div className="bg-white p-3 border border-stone-200 shadow-sm">
+                  <QRCodeSVG value={cameraQrUrl} size={184} level="M" bgColor="#ffffff" fgColor="#111110" />
+                </div>
+                {cameraQrReceivedCount > 0 ? (
+                  <div className="w-full px-3 py-2 bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs font-semibold flex items-center justify-center gap-1.5 text-center">
+                    <Check className="w-4 h-4 shrink-0 text-emerald-700" />
+                    <span>
+                      {cameraQrReceivedCount} fotoğraf bilgisayarına geldi! İstersen bir açı daha çek.
+                    </span>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2 text-[11px] font-mono text-stone-600">
+                    <span
+                      className={`w-2 h-2 rounded-full ${
+                        cameraQrSyncOnline === 'live'
+                          ? 'bg-emerald-600 animate-pulse'
+                          : 'bg-[#d14933] animate-pulse'
+                      }`}
+                    />
+                    <span>
+                      {cameraQrSyncOnline === 'live'
+                        ? 'Canlı bağlantı açık · Telefondan fotoğraf bekleniyor...'
+                        : 'QR okutarak telefonundan doğrudan gir ve fotoğraf çek'}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              <ol className="space-y-2 text-xs text-stone-700 leading-relaxed">
+                <li className="flex items-start gap-2">
+                  <span className="font-mono font-bold text-[#9c7349] shrink-0">01</span>
+                  <span>Telefonunun kamerasını aç ve yukarıdaki QR kodu okut.</span>
+                </li>
+                <li className="flex items-start gap-2">
+                  <span className="font-mono font-bold text-[#9c7349] shrink-0">02</span>
+                  <span>
+                    Açılan ekrandan <strong>Fotoğraf Çek</strong> butonuna basıp odanı çek.
+                  </span>
+                </li>
+                <li className="flex items-start gap-2">
+                  <span className="font-mono font-bold text-[#9c7349] shrink-0">03</span>
+                  <span>
+                    Çektiğin fotoğraf <strong>otomatik bu bilgisayar ekranına</strong> gelir — istersen
+                    doğrudan telefonundan da devam edebilirsin.
+                  </span>
+                </li>
+              </ol>
+
+              {cameraQrReceivedCount > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setCameraQrOpen(false)}
+                  className="w-full py-2.5 bg-[#d14933] hover:bg-[#b83c28] text-white text-xs font-bold uppercase tracking-wider transition"
+                >
+                  Tamam, Fotoğrafla Devam Et
+                </button>
+              ) : null}
+
+              <div className="grid grid-cols-2 gap-2 pt-1 border-t border-stone-200">
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(cameraQrUrl);
+                    setCameraQrCopied(true);
+                    setTimeout(() => setCameraQrCopied(false), 2000);
+                  }}
+                  className="py-2 px-2.5 border border-stone-300 hover:border-stone-950 bg-white text-stone-900 text-[11px] font-semibold flex items-center justify-center gap-1.5 transition"
+                >
+                  {cameraQrCopied ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-700" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  <span>{cameraQrCopied ? 'Link Kopyalandı' : 'Linki Kopyala'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => pcFallbackFileInputRef.current?.click()}
+                  className="py-2 px-2.5 border border-stone-300 hover:border-stone-950 bg-[#faf8f4] text-stone-900 text-[11px] font-semibold flex items-center justify-center gap-1.5 transition"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>PC&apos;den Seç</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* Telefondan QR Okutularak Gelindiğinde Açılan Hızlı Kamera Ekranı (/mimari?kamera=...) */}
+      {mobileCaptureOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="fixed inset-0 z-[90] bg-[#0b0b0a]/95 text-white flex items-center justify-center p-4">
+          <div className="bg-white text-stone-950 border border-stone-300 max-w-md w-full overflow-hidden shadow-2xl">
+            <div className="px-5 py-4 bg-stone-950 text-white flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Camera className="w-4 h-4 text-[#e2c297]" />
+                <span className="font-display font-bold text-sm">MekanAR · Telefon Kamerası</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileCaptureOpen(false)}
+                aria-label="Kapat"
+                className="p-1 text-stone-400 hover:text-white transition"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              {mobileLastPreview ? (
+                <div className="space-y-3">
+                  <div className="aspect-[16/10] bg-stone-100 border border-stone-200 overflow-hidden">
+                    <img
+                      src={mobileLastPreview}
+                      alt="Çekilen oda fotoğrafı"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  {mobileSyncState === 'sent' ? (
+                    <div className="px-3.5 py-2.5 bg-emerald-50 border border-emerald-300 text-emerald-950 text-xs flex items-start gap-2">
+                      <Check className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                      <span>
+                        <strong>{mobileSentCount}. fotoğraf bilgisayarına gönderildi!</strong> İstersen
+                        farklı açıdan bir fotoğraf daha çekebilir ya da telefonundan devam edebilirsin.
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="px-3.5 py-2.5 bg-stone-100 border border-stone-300 text-stone-800 text-xs">
+                      Fotoğraf yüklendi — doğrudan telefonundan 3B oda kurulumuna geçebilirsin.
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  <h2 className="font-display text-lg font-bold text-stone-950">
+                    Odanın Fotoğrafını Çek
+                  </h2>
+                  <p className="text-xs text-stone-600 leading-relaxed">
+                    Aşağıdaki butona basıp odanın fotoğrafını çek. Fotoğraf hem açık olan bilgisayar
+                    ekranına otomatik aktarılır hem de istersen telefonundan hemen 3B tasarıma
+                    başlayabilirsin.
+                  </p>
+                </div>
+              )}
+
+              <div className="space-y-2.5">
+                <label className="w-full py-3.5 px-4 bg-[#d14933] hover:bg-[#b83c28] text-white text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer transition">
+                  {mobileUploading ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Camera className="w-4 h-4" />
+                  )}
+                  <span>
+                    {mobileUploading
+                      ? 'Fotoğraf Gönderiliyor...'
+                      : mobileLastPreview
+                      ? 'Başka Açıdan Fotoğraf Çek'
+                      : 'Kamerayı Aç ve Fotoğraf Çek'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    disabled={mobileUploading}
+                    className="hidden"
+                    onChange={(e) => {
+                      void handleMobileQrFilePicked(e.target.files?.[0] || null);
+                      e.currentTarget.value = '';
+                    }}
+                  />
+                </label>
+
+                <label className="w-full py-3 px-4 border border-stone-300 hover:border-stone-950 bg-white text-stone-900 text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition">
+                  <Upload className="w-4 h-4" />
+                  <span>Galeriden Fotoğraf Seç</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    disabled={mobileUploading}
+                    className="hidden"
+                    onChange={(e) => {
+                      void handleMobileQrFilePicked(e.target.files?.[0] || null);
+                      e.currentTarget.value = '';
+                    }}
+                  />
+                </label>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setMobileCaptureOpen(false)}
+                className="w-full py-2.5 border-t border-stone-200 text-xs font-bold text-stone-700 hover:text-stone-950 transition"
+              >
+                {mobileLastPreview
+                  ? 'Telefondan 3B Tasarıma Devam Et →'
+                  : 'Doğrudan Telefondan 3B Stüdyoya Gir →'}
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
 
       {/* Photoreal Render Lightbox */}
       {photorealResult && (

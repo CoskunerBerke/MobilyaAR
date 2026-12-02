@@ -19,6 +19,19 @@ import { getStorageEnv, r2SignedFetch } from './storage.js';
 
 const INDEX_KEY = 'projects/index.json';
 const MAX_SHARE_BYTES = 3_900_000;
+const MAX_PHONE_PHOTO_LEN = 2_800_000;
+
+function getMemoryPhoneStore() {
+  if (!globalThis.__mekanarPhoneUploads) {
+    globalThis.__mekanarPhoneUploads = new Map();
+  }
+  return globalThis.__mekanarPhoneUploads;
+}
+
+function sanitizeCameraSession(raw) {
+  const clean = sanitizeId(raw);
+  return /^cam-[a-z0-9_-]{6,36}$/.test(clean) ? clean : '';
+}
 
 function setCors(res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -108,6 +121,88 @@ export default async function handler(req, res) {
         configured: Boolean(r2),
         provider: env.provider,
         providerLabel: env.providerLabel,
+      });
+    }
+
+    // PC <-> Telefon QR Kamera Fotoğraf Köprüsü (R2 varsa kalıcı bulut, yoksa bellek yedeği)
+    if (action === 'uploadPhonePhoto' && req.method === 'POST') {
+      res.setHeader('Cache-Control', 'no-store');
+      const session = sanitizeCameraSession(req.body?.session || req.query?.session);
+      const dataUrl = typeof req.body?.dataUrl === 'string' ? req.body.dataUrl.trim() : '';
+      if (!session) {
+        return res.status(400).json({ ok: false, error: 'Geçersiz kamera oturum kodu.' });
+      }
+      if (!/^data:image\/(jpeg|jpg|png|webp);base64,/i.test(dataUrl)) {
+        return res.status(400).json({ ok: false, error: 'Geçerli bir fotoğraf verisi gönderilmedi.' });
+      }
+      if (dataUrl.length > MAX_PHONE_PHOTO_LEN) {
+        return res.status(413).json({ ok: false, error: 'Fotoğraf boyutu çok büyük.' });
+      }
+
+      const key = `phone-uploads/${session}.json`;
+      let existing = null;
+      if (r2) {
+        existing = await r2ReadJson(r2, key);
+      } else {
+        existing = getMemoryPhoneStore().get(session) || null;
+      }
+
+      const prevPhotos = Array.isArray(existing?.photos) ? existing.photos : [];
+      const photoId = `ph-${crypto.randomBytes(4).toString('hex')}`;
+      const nextPhotos = [
+        ...prevPhotos.slice(-5),
+        {
+          id: photoId,
+          dataUrl,
+          uploadedAt: new Date().toISOString(),
+        },
+      ];
+      const payload = {
+        version: 1,
+        session,
+        updatedAt: new Date().toISOString(),
+        photos: nextPhotos,
+      };
+
+      if (r2) {
+        await r2WriteJson(r2, key, payload, 'no-store');
+      } else {
+        const mem = getMemoryPhoneStore();
+        mem.set(session, payload);
+        if (mem.size > 40) {
+          const oldestKey = mem.keys().next().value;
+          if (oldestKey) mem.delete(oldestKey);
+        }
+      }
+
+      return res.status(200).json({
+        ok: true,
+        session,
+        photoId,
+        total: nextPhotos.length,
+        storage: r2 ? 'r2' : 'memory',
+      });
+    }
+
+    if (action === 'pollPhonePhoto' && req.method === 'GET') {
+      res.setHeader('Cache-Control', 'no-store');
+      const session = sanitizeCameraSession(req.query?.session);
+      if (!session) {
+        return res.status(400).json({ ok: false, error: 'Geçersiz kamera oturum kodu.' });
+      }
+      const key = `phone-uploads/${session}.json`;
+      let existing = null;
+      if (r2) {
+        existing = await r2ReadJson(r2, key);
+      } else {
+        existing = getMemoryPhoneStore().get(session) || null;
+      }
+      const photos = Array.isArray(existing?.photos) ? existing.photos : [];
+      return res.status(200).json({
+        ok: true,
+        session,
+        photos,
+        updatedAt: existing?.updatedAt || null,
       });
     }
 
