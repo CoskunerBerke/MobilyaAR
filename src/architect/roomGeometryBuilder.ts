@@ -830,15 +830,28 @@ export function buildArchitecturalRoom(project: ArchRoomProject, roomRoot: THREE
   const floorTex = createFloorTexture(project.floorMaterial, project.floorTintHex, W, D);
   const floorRough =
     project.floorMaterial === 'marble'
-      ? 0.24
-      : project.floorMaterial === 'travertine'
-      ? 0.44
+      ? 0.16
       : project.floorMaterial === 'terrazzo'
-      ? 0.36
+      ? 0.28
+      : project.floorMaterial === 'travertine'
+      ? 0.38
+      : 0.44;
+  const floorEnv =
+    project.floorMaterial === 'marble'
+      ? 1.05
+      : project.floorMaterial === 'terrazzo'
+      ? 0.85
+      : project.floorMaterial === 'travertine'
+      ? 0.72
       : 0.68;
 
   const floorGeo = new THREE.PlaneGeometry(W, D);
-  const floorMat = new THREE.MeshStandardMaterial({ map: floorTex, roughness: floorRough, metalness: 0.04 });
+  const floorMat = new THREE.MeshStandardMaterial({
+    map: floorTex,
+    roughness: floorRough,
+    metalness: project.floorMaterial === 'marble' ? 0.08 : 0.04,
+    envMapIntensity: floorEnv,
+  });
   disposables.push(() => {
     floorGeo.dispose();
     floorMat.dispose();
@@ -1176,8 +1189,9 @@ export function buildArchitecturalRoom(project: ArchRoomProject, roomRoot: THREE
     const wTex = createWallTexture(isFullSlatsWall ? 'smooth' : wFinish.pattern, wFinish.colorHex);
     const faceMat = new THREE.MeshStandardMaterial({
       map: wTex,
-      roughness: wFinish.pattern === 'mirror' ? 0.1 : wFinish.pattern === 'marble' ? 0.28 : 0.86,
-      metalness: wFinish.pattern === 'mirror' ? 0.85 : 0.02,
+      roughness: wFinish.pattern === 'mirror' ? 0.08 : wFinish.pattern === 'marble' ? 0.22 : 0.84,
+      metalness: wFinish.pattern === 'mirror' ? 0.88 : 0.02,
+      envMapIntensity: wFinish.pattern === 'mirror' ? 1.25 : wFinish.pattern === 'marble' ? 0.95 : 0.52,
     });
     const revealMat = new THREE.MeshStandardMaterial({
       color: new THREE.Color(wFinish.colorHex).multiplyScalar(0.96),

@@ -721,7 +721,7 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
       renderer.setSize(w, h);
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.06;
+      renderer.toneMappingExposure = 1.12;
       renderer.shadowMap.enabled = true;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       renderer.shadowMap.autoUpdate = false;
@@ -741,7 +741,7 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
       const scene = new THREE.Scene();
       scene.background = new THREE.Color(0xe8e5de);
 
-      // Authentic studio PMREM interior reflections so brass, marble, glass, lacquer & satin wood look tactile even before V-Ray!
+      // Authentic studio PMREM interior reflections so brass, chrome, marble, glass, lacquer & satin wood look full-render quality!
       const pmrem = new THREE.PMREMGenerator(renderer);
       const roomEnv = new RoomEnvironment();
       const envRT = pmrem.fromScene(roomEnv, 0.04);
@@ -749,7 +749,7 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
       pmrem.dispose();
       scene.environment = envRT.texture;
       if ('environmentIntensity' in scene) {
-        (scene as THREE.Scene & { environmentIntensity: number }).environmentIntensity = 0.42;
+        (scene as THREE.Scene & { environmentIntensity: number }).environmentIntensity = 0.78;
       }
 
       const camera = new THREE.PerspectiveCamera(42, w / Math.max(1, h), 0.08, 90);
@@ -758,10 +758,10 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
       controls.rotateSpeed = 0.78;
       controls.zoomSpeed = 0.95;
 
-      const hemiLight = new THREE.HemisphereLight(0xf8fbff, 0xc9c2b6, 0.88);
+      const hemiLight = new THREE.HemisphereLight(0xfafcff, 0xc7bfb2, 0.94);
       scene.add(hemiLight);
 
-      const sunLight = new THREE.DirectionalLight(0xfff6e5, 1.78);
+      const sunLight = new THREE.DirectionalLight(0xfff7ea, 1.98);
       sunLight.castShadow = true;
       sunLight.shadow.mapSize.set(2048, 2048);
       sunLight.shadow.camera.near = 1.0;
@@ -771,13 +771,13 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
       sunLight.shadow.camera.right = sBound;
       sunLight.shadow.camera.top = sBound;
       sunLight.shadow.camera.bottom = -sBound;
-      sunLight.shadow.bias = -0.00038;
-      sunLight.shadow.normalBias = 0.022;
+      sunLight.shadow.bias = -0.00028;
+      sunLight.shadow.normalBias = 0.016;
       scene.add(sunLight);
       scene.add(sunLight.target);
 
-      const bounceLight = new THREE.DirectionalLight(0xeef3ff, 0.34);
-      bounceLight.position.set(-5, 3.5, 4);
+      const bounceLight = new THREE.DirectionalLight(0xf4f0e8, 0.48);
+      bounceLight.position.set(-5, 3.8, 4);
       scene.add(bounceLight);
 
       const sunOrbGroup = new THREE.Group();
@@ -1365,7 +1365,16 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
       eng.sunLight.position.set(hb.centerX + sol.sunPosition.x, sol.sunPosition.y, hb.centerZ + sol.sunPosition.z);
       eng.sunLight.target.position.set(hb.centerX, project.ceilingM * 0.2, hb.centerZ);
       eng.sunLight.color.copy(sol.sunColor);
-      eng.sunLight.intensity = sol.effectiveSunIntensity;
+      eng.sunLight.intensity = sol.isNight ? 0.16 : sol.effectiveSunIntensity * 1.12;
+
+      eng.renderer.toneMappingExposure = sol.isNight ? 1.04 : sol.elevationDeg < 22 ? 1.15 : 1.12;
+      if ('environmentIntensity' in eng.scene) {
+        (eng.scene as THREE.Scene & { environmentIntensity: number }).environmentIntensity = sol.isNight
+          ? 0.34
+          : sol.elevationDeg < 22
+          ? 0.66
+          : 0.78;
+      }
 
       const span = Math.max(hb.totalW, hb.totalD) * 0.95 + 3.2;
       eng.sunLight.shadow.camera.left = -span;
@@ -1380,7 +1389,7 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
       eng.hemiLight.intensity = sol.effectiveHemiIntensity;
 
       eng.bounceLight.position.set(hb.centerX - sol.sunPosition.x * 0.5, 4.5, hb.centerZ - sol.sunPosition.z * 0.5);
-      eng.bounceLight.intensity = sol.isNight ? 0.14 : 0.34;
+      eng.bounceLight.intensity = sol.isNight ? 0.18 : 0.48;
 
       const orbDist = Math.max(hb.totalW, hb.totalD) * 0.76 + 2.4;
       const orbPos = sol.sunDirWorld.clone().multiplyScalar(orbDist);
@@ -1397,7 +1406,7 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
       rayAttr.needsUpdate = true;
 
       if (eng.builtRoom?.interiorFillLight) {
-        eng.builtRoom.interiorFillLight.intensity = sol.isNight ? 1.55 : sol.elevationDeg < 18 ? 1.05 : 0.65;
+        eng.builtRoom.interiorFillLight.intensity = sol.isNight ? 1.75 : sol.elevationDeg < 18 ? 1.22 : 0.82;
       }
       eng.scheduleRender(true);
     }, [project.sun, project.widthM, project.depthM, project.ceilingM, showSunOrb, cameraMode, archKey]);
@@ -1508,8 +1517,8 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
           clone.position.z -= center.z;
         }
 
-        const maxAniso = Math.min(2, cur.renderer.capabilities.getMaxAnisotropy());
-        const isFabric = obj.category === 'Kanepe' || obj.category === 'Berjer' || obj.category === 'Yatak';
+        const maxAniso = Math.min(8, cur.renderer.capabilities.getMaxAnisotropy());
+        const isFabric = /kanepe|berjer|koltuk|yatak|salon/i.test(obj.category);
         const tintColor = obj.tintHex ? new THREE.Color(obj.tintHex) : null;
         clone.traverse((node) => {
           const m = node as THREE.Mesh;

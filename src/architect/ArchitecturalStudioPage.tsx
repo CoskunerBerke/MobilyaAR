@@ -246,9 +246,41 @@ export const ArchitecturalStudioPage: React.FC = () => {
   const [renderModalOpen, setRenderModalOpen] = useState<boolean>(false);
   const [renderLaunchOpts, setRenderLaunchOpts] = useState<RenderStudioLaunchOpts | null>(null);
   const [renderHistory, setRenderHistory] = useState<StudioRenderItem[]>([]);
+  const [autoFullRender, setAutoFullRender] = useState<boolean>(() => {
+    try {
+      const saved = window.localStorage.getItem('mekanar_auto_full_render');
+      return saved === null ? true : saved === '1';
+    } catch {
+      return true;
+    }
+  });
+  const autoFullRenderRef = useRef<boolean>(autoFullRender);
+  autoFullRenderRef.current = autoFullRender;
+  const autoRenderTimerRef = useRef<number | null>(null);
+  const toggleAutoFullRender = useCallback(() => {
+    setAutoFullRender((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('mekanar_auto_full_render', next ? '1' : '0');
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  }, []);
   const openRenderStudio = useCallback((opts?: RenderStudioLaunchOpts) => {
-    setRenderLaunchOpts(opts || { roomId: 'current', angle: 'current', autoStart: false });
+    if (autoRenderTimerRef.current) {
+      window.clearTimeout(autoRenderTimerRef.current);
+      autoRenderTimerRef.current = null;
+    }
+    setVrayReadyHint(null);
+    setRenderLaunchOpts(opts || { roomId: 'current', angle: 'current', autoStart: false, defaultView: 'render' });
     setRenderModalOpen(true);
+  }, []);
+  useEffect(() => {
+    return () => {
+      if (autoRenderTimerRef.current) window.clearTimeout(autoRenderTimerRef.current);
+    };
   }, []);
   const [autoSaveState, setAutoSaveState] = useState<'idle' | 'saved'>('idle');
   const [project, setProjectRaw] = useState<ArchRoomProject>(() => {
@@ -328,7 +360,7 @@ export const ArchitecturalStudioPage: React.FC = () => {
   const [newRoomFurnish, setNewRoomFurnish] = useState<boolean>(true);
   const [cameraMode, setCameraMode] = useState<ArchCameraMode>('free');
   const [dragAxis, setDragAxis] = useState<'xz' | 'y'>('xz');
-  const [showGrid, setShowGrid] = useState(true);
+  const [showGrid, setShowGrid] = useState(false);
   const [showSunOrb, setShowSunOrb] = useState(false);
   const [showDoorArcs, setShowDoorArcs] = useState(true);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState<boolean>(() => Boolean(incomingCameraSession));
@@ -4022,7 +4054,29 @@ export const ArchitecturalStudioPage: React.FC = () => {
         onSaveToCatalog={handleSaveObjectToCatalog}
         onCaptureViewport={() => viewportRef.current?.captureSnapshot(true) || null}
         onOpenRenderStudio={openRenderStudio}
-        onSceneReadyForRender={(info) => setVrayReadyHint(info)}
+        onSceneReadyForRender={(info) => {
+          setVrayReadyHint(info);
+          if (autoFullRenderRef.current) {
+            const targetId = info.roomId || 'main';
+            viewportRef.current?.focusRoom(targetId, 'eye');
+            showToast('3B oda modellendi — Full V-Ray Render otomatik başlatılıyor...');
+            if (autoRenderTimerRef.current) window.clearTimeout(autoRenderTimerRef.current);
+            autoRenderTimerRef.current = window.setTimeout(() => {
+              autoRenderTimerRef.current = null;
+              openRenderStudio({
+                roomId: targetId,
+                angle: 'eye',
+                referencePhoto: {
+                  id: info.photoId,
+                  label: `Foto ${info.photoIndex}`,
+                  dataUrl: info.photoDataUrl,
+                },
+                autoStart: true,
+                defaultView: 'render',
+              });
+            }, 550);
+          }
+        }}
         onToast={showToast}
       />
     </div>
@@ -4819,9 +4873,31 @@ export const ArchitecturalStudioPage: React.FC = () => {
                 )}
                 <button
                   type="button"
-                  onClick={() => openRenderStudio({ roomId: activeRoomId, angle: 'eye', autoStart: true })}
+                  onClick={() => {
+                    toggleAutoFullRender();
+                    showToast(
+                      autoFullRender
+                        ? 'Otomatik Full Render kapatıldı — odalar önce 3B sahnede açılır.'
+                        : 'Otomatik Full Render açıldı — oda modellendiğinde doğrudan Full V-Ray Render alınır.'
+                    );
+                  }}
+                  className={`px-2 py-1 border text-[10px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 transition ${
+                    autoFullRender
+                      ? 'border-stone-950 bg-stone-950 text-white hover:bg-stone-800'
+                      : 'border-stone-300 bg-white text-stone-700 hover:border-stone-950'
+                  }`}
+                  title="Fotoğraftan 3B oda kurulduğunda otomatik olarak Full V-Ray Render başlatır"
+                >
+                  <Sparkles className="w-3 h-3" />
+                  <span className="hidden lg:inline">
+                    Full Render: {autoFullRender ? 'Açık' : 'Kapalı'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openRenderStudio({ roomId: activeRoomId, angle: 'eye', autoStart: true, defaultView: 'render' })}
                   className="px-2 py-1 border border-stone-300 hover:border-stone-950 hover:bg-stone-950 hover:text-white bg-white text-stone-800 text-[10px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 transition"
-                  title="Sadece seçili odayı göz hizasından V-Ray renderla"
+                  title="Sadece seçili odayı göz hizasından Full V-Ray renderla"
                 >
                   <Camera className="w-3 h-3" />
                   <span className="hidden md:inline">Bu Odayı Renderla</span>

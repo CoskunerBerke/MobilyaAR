@@ -89,6 +89,9 @@ function getOrientationGuide(dimensionsCm: string): 'landscape' | 'portrait' {
 }
 
 const EDITORIAL_THUMB_IDS = new Set([
+  'hazeran-gri-kadife-kanepe',
+  'piliseli-fume-kadife-berjer',
+  'ceviz-cerceveli-krem-piliseli-kanepe',
   'hasagac-lilac-sandalye',
   'ikea-landskrona-sofa',
   'ikea-uppland-sofa',
@@ -641,7 +644,7 @@ export function App() {
       }
       if (filterTab === 'all') return true;
       if (filterTab === 'custom') return p.source === 'studyo-cad' || p.source === 'ozel-cad' || Boolean(p.cloudStored);
-      if (filterTab === 'seating') return p.category === 'Kanepe' || p.category === 'Berjer';
+      if (filterTab === 'seating') return /kanepe|berjer|salon/i.test(p.category);
       if (filterTab === 'table-chair')
         return p.category === 'Masa' || p.category === 'Sandalye' || p.category === 'Sehpa';
       if (filterTab === 'storage-bed') {

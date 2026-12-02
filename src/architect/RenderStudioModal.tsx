@@ -43,6 +43,8 @@ export interface RenderStudioLaunchOpts {
   autoStart?: boolean;
   /** When true, immediately launches simultaneous parallel V-Ray rendering for ALL rooms in the project */
   autoStartAllRooms?: boolean;
+  /** Initial preview layout when a render completes (defaults to full-bleed 'render' view) */
+  defaultView?: 'render' | 'split';
 }
 
 interface Props {
@@ -129,7 +131,7 @@ export const RenderStudioModal: React.FC<Props> = ({
   const [presetId, setPresetId] = useState<string>('daylight');
   const [customNote, setCustomNote] = useState<string>('');
   const [activeRenderId, setActiveRenderId] = useState<string | null>(null);
-  const [compareMode, setCompareMode] = useState<'split' | 'render' | '3d' | 'ref' | 'grid'>('split');
+  const [compareMode, setCompareMode] = useState<'split' | 'render' | '3d' | 'ref' | 'grid'>('render');
   const [splitPct, setSplitPct] = useState<number>(52);
   const [busyMsg, setBusyMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -227,7 +229,7 @@ export const RenderStudioModal: React.FC<Props> = ({
     onAddRender(item);
     if (opts.autoSelect !== false) {
       setActiveRenderId(item.id);
-      setCompareMode('split');
+      setCompareMode(launchOpts?.defaultView || 'render');
       setSplitPct(50);
     }
     return item;

@@ -135,7 +135,7 @@ export function buildRoomEnvironment(img: HTMLImageElement, renderer: THREE.WebG
   };
 }
 
-/** Gerçekçi kumaş/ahşap PBR ayarları: plastik parlaklığı önler, AO derinliğini öne çıkarır. */
+/** Gerçekçi kumaş/ahşap/metal PBR ayarları: plastik parlaklığı önler, parlak lake/ceviz ve metal yansımaları korur. */
 export function preparePhotorealMaterial(mat: THREE.Material, maxAniso: number, isFabricCategory = false) {
   const sm = mat as THREE.MeshStandardMaterial;
   if (sm.map) sm.map.anisotropy = maxAniso;
@@ -143,11 +143,22 @@ export function preparePhotorealMaterial(mat: THREE.Material, maxAniso: number, 
   if (sm.roughnessMap) sm.roughnessMap.anisotropy = maxAniso;
   if (sm.aoMap) {
     sm.aoMap.anisotropy = maxAniso;
-    sm.aoMapIntensity = 1.35;
+    sm.aoMapIntensity = 1.42;
   }
-  sm.envMapIntensity = 0.42;
-  if ((sm.metalness ?? 0) < 0.25 && (isFabricCategory || !sm.roughnessMap)) {
-    sm.roughness = Math.max(sm.roughness ?? 0.8, 0.78);
+  const metal = sm.metalness ?? 0;
+  const rough = sm.roughness ?? 0.8;
+  if (metal >= 0.45) {
+    // Mirror chrome, brushed brass, polished gold chains
+    sm.envMapIntensity = 1.32;
+  } else if (rough <= 0.35) {
+    // Glossy piano lacquer, polished walnut wood, glass & ceramic: preserve specular sheen!
+    sm.envMapIntensity = 1.05;
+  } else {
+    // Plush velvet, bouclé, woven linen & matte wood
+    sm.envMapIntensity = 0.65;
+    if (metal < 0.25 && (isFabricCategory || !sm.roughnessMap)) {
+      sm.roughness = Math.max(rough, 0.74);
+    }
   }
 }
 

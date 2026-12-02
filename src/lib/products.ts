@@ -25,6 +25,36 @@ export interface Product {
 
 export const PRODUCTS: Product[] = [
   {
+    id: 'hazeran-gri-kadife-kanepe',
+    name: 'Hazeranlı Siyah Lake & Gri Kadife 3’lü Kanepe',
+    category: 'Salon · Kanepe',
+    dimensionsCm: '241 × 93 × 86 cm',
+    glbUrl: '/models/hazeran-gri-kadife-kanepe.glb',
+    dimsTargetCm: { w: 241, d: 93, h: 86 },
+    thumbUrl: '/ikea-thumbs/hazeran-gri-kadife-kanepe.jpg',
+    source: 'ozel-cad',
+  },
+  {
+    id: 'piliseli-fume-kadife-berjer',
+    name: 'Piliseli Petrol-Füme Kadife Pirinç Bazalı Berjer',
+    category: 'Salon · Berjer',
+    dimensionsCm: '83 × 82 × 77 cm',
+    glbUrl: '/models/piliseli-fume-kadife-berjer.glb',
+    dimsTargetCm: { w: 83, d: 82, h: 77 },
+    thumbUrl: '/ikea-thumbs/piliseli-fume-kadife-berjer.jpg',
+    source: 'ozel-cad',
+  },
+  {
+    id: 'ceviz-cerceveli-krem-piliseli-kanepe',
+    name: 'Ceviz Çerçeveli Krem Piliseli 3’lü Kanepe',
+    category: 'Salon · Kanepe',
+    dimensionsCm: '245 × 96 × 88 cm',
+    glbUrl: '/models/ceviz-cerceveli-krem-piliseli-kanepe.glb',
+    dimsTargetCm: { w: 245, d: 96, h: 88 },
+    thumbUrl: '/ikea-thumbs/ceviz-cerceveli-krem-piliseli-kanepe.jpg',
+    source: 'ozel-cad',
+  },
+  {
     id: 'hasagac-lilac-sandalye',
     name: 'HASAĞAÇ Lilac Modern Sandalye',
     category: 'Sandalye',
@@ -213,9 +243,6 @@ export const PRODUCTS: Product[] = [
 
 export function resolveStaticUsdzUrl(product: Pick<Product, 'glbUrl' | 'usdzUrl'>): string | undefined {
   if (product.usdzUrl) return product.usdzUrl;
-  if (product.glbUrl && product.glbUrl.startsWith('/models/') && product.glbUrl.endsWith('.glb')) {
-    return product.glbUrl.replace(/\.glb$/i, '.usdz');
-  }
   return undefined;
 }
 
