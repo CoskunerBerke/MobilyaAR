@@ -848,7 +848,8 @@ export const PinterestAIPanel: React.FC<Props> = ({
     effectiveCeilingM: number = project.ceilingM,
     mezBounds: MezzanineBounds | null = getMezzanineBounds(project),
     mezSpec: ArchMezzanine | null = project.mezzanine?.enabled ? project.mezzanine : null,
-    targetRoomOverride?: { cx: number; cz: number; w: number; d: number; isMain: boolean }
+    targetRoomOverride?: { cx: number; cz: number; w: number; d: number; isMain: boolean },
+    freestandingDesks = false
   ): Promise<{ obj: ArchPlacedObject; cropPreview?: string; rawCrop?: string }> => {
     const tRoom = targetRoomOverride || getTargetRoomRect();
     const roomW = tRoom.w;
@@ -1145,8 +1146,17 @@ export const PinterestAIPanel: React.FC<Props> = ({
       typeof item.elevationCm === 'number' &&
       item.elevationCm >= 8 &&
       item.elevationCm <= 135;
+    const isClassroomOrFloorDesk =
+      archetype === 'desk' &&
+      (freestandingDesks ||
+        item.suggestedWall === 'center' ||
+        /s[ıi]ra|okul|s[ıi]n[ıi]f|student|classroom|school|toplant[ıi]/i.test(
+          `${item.nameTr} ${item.visualDescriptionEn || ''}`
+        ));
     const isWallAnchoredFloor =
-      WALL_ANCHORABLE_FLOOR_KINDS.has(archetype) && Boolean(item.suggestedWall && item.suggestedWall !== 'center');
+      !isClassroomOrFloorDesk &&
+      WALL_ANCHORABLE_FLOOR_KINDS.has(archetype) &&
+      Boolean(item.suggestedWall && item.suggestedWall !== 'center');
     const isWallBacked =
       !isTabletopBurner && (isWallSconce || item.mountMode === 'wall' || WALL_BACKED_KINDS.has(archetype) || isWallAnchoredFloor);
 
@@ -1491,6 +1501,9 @@ export const PinterestAIPanel: React.FC<Props> = ({
     const builtObjects: ArchPlacedObject[] = [];
     const jobPatches: Record<string, Partial<ItemJobState>> = {};
 
+    const totalDeskCount = ordered.filter((it) => resolvePinterestArchetype(it) === 'desk').length;
+    const freestandingDesks = totalDeskCount >= 2;
+
     for (const item of ordered) {
       const itemImgUrl = getPhotoUrlForItem(item as PoolDetectedItem) || imgUrl;
       const res = await buildInstant3DObject(
@@ -1503,7 +1516,8 @@ export const PinterestAIPanel: React.FC<Props> = ({
         effectiveCeilingM,
         mezBounds,
         mezSpec,
-        tRoom
+        tRoom,
+        freestandingDesks
       );
       builtObjects.push(res.obj);
       jobPatches[item.id] = {

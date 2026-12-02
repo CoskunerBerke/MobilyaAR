@@ -302,6 +302,37 @@ function normalizeAnalyzePayload(raw) {
       ? unwrapped.roomStyle || unwrapped.room_style || unwrapped.style || null
       : null) || null;
 
+  const FREESTANDING_DEFAULT_KINDS = new Set([
+    'desk',
+    'dining_table',
+    'dining_chair',
+    'office_chair',
+    'coffee_table_rect',
+    'coffee_table_round',
+    'armchair',
+    'ottoman',
+    'bar_stool',
+    'dining_bench',
+    'potted_plant',
+    'floor_lamp',
+  ]);
+  const LARGE_FRAME_ALLOWED_KINDS = new Set([
+    'rug_custom',
+    'sofa',
+    'l_sofa',
+    'bed_frame',
+    'bunk_bed',
+    'wardrobe',
+    'corner_wardrobe',
+    'built_in_bookcase',
+    'tv_wall_unit',
+    'arched_niche',
+    'kitchen_counter',
+    'kitchen_upper_cabinet',
+    'window_seat_bench',
+    'stairs',
+  ]);
+
   const detectedObjects = rawList
     .filter((o) => o && typeof o === 'object')
     .map((o, idx) => {
@@ -311,13 +342,41 @@ function normalizeAnalyzePayload(raw) {
         ? o.bbox
         : Array.isArray(o.box)
         ? o.box
+        : null;
+      const hasValidBox =
+        Array.isArray(boxRaw) &&
+        boxRaw.length === 4 &&
+        boxRaw.every((n) => typeof n === 'number' && Number.isFinite(n)) &&
+        boxRaw[2] > boxRaw[0] + 12 &&
+        boxRaw[3] > boxRaw[1] + 12;
+      const box2d = hasValidBox
+        ? [
+            Math.max(0, Math.min(995, Math.round(boxRaw[0]))),
+            Math.max(0, Math.min(995, Math.round(boxRaw[1]))),
+            Math.max(5, Math.min(1000, Math.round(boxRaw[2]))),
+            Math.max(5, Math.min(1000, Math.round(boxRaw[3]))),
+          ]
         : [220, 200, 820, 800];
-      const box2d =
-        boxRaw.length === 4 && boxRaw.every((n) => typeof n === 'number' && Number.isFinite(n))
-          ? boxRaw
-          : [220, 200, 820, 800];
+      const kindStr = String(o.parametricKind || '').trim();
+      const defaultWall =
+        o.mountMode === 'wall'
+          ? 'north'
+          : FREESTANDING_DEFAULT_KINDS.has(kindStr)
+          ? 'center'
+          : 'north';
+      const boxAreaRatio = ((box2d[2] - box2d[0]) * (box2d[3] - box2d[1])) / 1_000_000;
+      const isBogusEmptyWallBox =
+        (!hasValidBox && (o.mountMode === 'wall' || kindStr === 'wall_art')) ||
+        (boxAreaRatio > 0.56 &&
+          !LARGE_FRAME_ALLOWED_KINDS.has(kindStr) &&
+          (o.mountMode === 'wall' ||
+            kindStr === 'wall_art' ||
+            kindStr === 'wall_mirror' ||
+            kindStr === 'wall_tv' ||
+            /duvar|wall|perde|projeksiyon|ekran|screen|bo[şs]/i.test(String(o.nameTr || o.name || ''))));
       return {
         ...o,
+        _dropBogusBox: isBogusEmptyWallBox,
         id: String(o.id || `item-${idx + 1}`),
         nameTr: String(o.nameTr || o.name || o.title || o.label || `Mobilya ${idx + 1}`),
         category: String(o.category || 'Mobilya'),
@@ -326,7 +385,7 @@ function normalizeAnalyzePayload(raw) {
         depthCm: Number(o.depthCm || o.depth_cm || 70) || 70,
         heightCm: Number(o.heightCm || o.height_cm || 80) || 80,
         mountMode: o.mountMode || o.mount_mode || 'floor',
-        suggestedWall: o.suggestedWall || o.suggested_wall || 'north',
+        suggestedWall: o.suggestedWall || o.suggested_wall || defaultWall,
         floorLevel: o.floorLevel === 1 ? 1 : 0,
         elevationCm: Number.isFinite(Number(o.elevationCm ?? o.elevation_cm)) ? Number(o.elevationCm ?? o.elevation_cm) : 0,
         anchorToId: String(o.anchorToId || o.anchor_to_id || ''),
@@ -336,7 +395,9 @@ function normalizeAnalyzePayload(raw) {
         facingDeg: Number.isFinite(Number(o.facingDeg ?? o.facing_deg)) ? Number(o.facingDeg ?? o.facing_deg) : 0,
         visualDescriptionEn: String(o.visualDescriptionEn || o.description || o.nameTr || 'modern furniture'),
       };
-    });
+    })
+    .filter((o) => !o._dropBogusBox)
+    .map(({ _dropBogusBox, ...clean }) => clean);
 
   return { roomStyle, detectedObjects };
 }
@@ -754,7 +815,13 @@ RULES (Output ONLY compact valid JSON immediately, NO prose, NO markdown):
 - CURTAINS & REAL WINDOW GEOMETRY (CRITICAL!):
   * Inspect EVERY visible window's real bottom height & frame color! Set roomStyle.windowSillHeightCm accurately (80..105 for standard raised-sill windows; 10 ONLY for true floor-to-ceiling French doors/balcony glass!), set roomStyle.windowFrameColorHex accurately (#f4f3ef for white frames, #232325 for black frames, #8f6d4c for wood!), and set windowHasDeepSill=true whenever a raised windowsill ledge is visible!
   * If floor-to-ceiling curtains cover a wall (or TWO corner walls like west + north!), set hasVisibleWindow=true, list ALL curtained walls in windowWalls (e.g. ["east"] or ["west","north"]), and set curtainStyle="sheer_only" for white sheer curtains or "sheer_and_drape" for layered curtains (or "none" if the window clearly has NO curtains!). NEVER emit curtains or windows inside detectedObjects — they are rendered automatically from roomStyle.windowWalls!
-- WALL-ANCHORED FURNITURE: For bed_frame, sofa, desk, bookshelf, wardrobe, sideboard, console_table, vanity_table, nightstand that sit against a wall, ALWAYS set suggestedWall ("north"|"east"|"west"|"south") and facingDeg pointing INTO the room away from that wall (north->0, south->180, west->90, east->-90).
+- CLASSROOMS, OFFICES, SEMINAR ROOMS & REPEATED DESK/CHAIR ROWS (CRITICAL — NEVER MISS REPEATED ITEMS!):
+  * If the photo shows a classroom, study room, meeting room, or office with MULTIPLE similar desks/student tables ("Öğrenci Sırası", "Çalışma Masası") and chairs ("Sınıf Sandalyesi", "Ofis Sandalyesi"), you MUST detect EVERY SINGLE visible desk AND EVERY SINGLE visible chair separately (including desks/chairs in the middle and back rows — NEVER stop after only 1-2 foreground desks and NEVER collapse multiple desks into one!).
+  * For freestanding desks standing in rows/columns out on the floor (NOT physically pushed against a wall): ALWAYS set suggestedWall="center" (NEVER "north"!), accurate relativeX (-0.78 left column -> +0.78 right column), accurate relativeZ (-0.65 back row -> +0.65 front row), realistic compact size (e.g. student desk widthCm=70..120, depthCm=50..65, heightCm=74..76), and uniform facingDeg pointing toward the seated user side (e.g. facingDeg=0 if students sit on the camera/front side facing the back wall, or 180 if facing away).
+  * For EVERY chair sitting at a desk, set parametricKind="dining_chair" (4-leg school/meeting chair) or "office_chair" (wheeled swivel chair), anchorToId="<that exact desk's id>", relation="in_front_of", and realistic widthCm=44..52, depthCm=46..54, heightCm=78..86!
+  * Wall-mounted whiteboards / chalkboards ("Yazı Tahtası") or rolled-up projector screens: emit parametricKind="wall_art", mountMode="wall", elevationCm=105..140, with a TIGHT box2d enclosing ONLY the actual board/housing itself — NEVER draw a giant box spanning empty bare wall down to the floor!
+  * For smooth tile, linoleum, concrete, or stone floors (common in classrooms, offices, cafes, hallways): set roomStyle.floorMaterial="microcement" or "terrazzo" — NEVER output "herringbone_oak" unless diagonal wooden parquet planks are clearly visible!
+- WALL-ANCHORED FURNITURE: For bed_frame, sofa, bookshelf, wardrobe, sideboard, console_table, vanity_table, nightstand that sit flush against a wall, ALWAYS set suggestedWall ("north"|"east"|"west"|"south") and facingDeg pointing INTO the room away from that wall (north->0, south->180, west->90, east->-90). For "desk": ONLY set suggestedWall to a wall if a SINGLE study desk sits physically flush against that wall; freestanding classroom/office desks on the floor MUST use suggestedWall="center"!
 - SIDE-WALL DIMENSIONS (CRITICAL!): widthCm is ALWAYS the horizontal span ALONG the wall and depthCm is ALWAYS the thickness projecting INTO the room, even on "west" or "east" walls (e.g. a 180cm wide, 60cm deep wardrobe on "west" wall MUST have widthCm=180, depthCm=60, NEVER 60×180!).
 - SOFA VS TV/FIREPLACE WALL: NEVER assign a sofa to the SAME suggestedWall as a TV or fireplace wall! Place the sofa on the perpendicular wall ("west"/"east") or opposite wall ("south") facing the TV/fireplace.
 - TRUE BED COLORS: For bed_frame, primaryColorHex MUST be the MAIN DUVET/BEDDING color (e.g. white duvet -> #f4f2ed, olive duvet -> #4c5942), and accentColorHex MUST be the WOOD/BEDFRAME color (e.g. natural wood pallet -> #b88f64). NEVER use a tiny accent throw pillow's color as the entire bed's primaryColorHex!

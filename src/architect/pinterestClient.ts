@@ -615,6 +615,100 @@ async function callDirectGemini(
   throw new Error(lastErr);
 }
 
+/**
+ * Automatically lifts deep shadows and neutralizes heavy tungsten/yellow indoor color casts
+ * on dark phone photos (e.g. dim classrooms/rooms) ONLY for the AI vision request so dark
+ * chairs, black metal desk legs, and back rows become crystal clear. Already well-lit photos
+ * are returned untouched.
+ */
+async function enhanceLowLightForVision(dataUrl: string): Promise<string> {
+  if (typeof document === 'undefined' || !dataUrl.startsWith('data:image/')) return dataUrl;
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = reject;
+      el.src = dataUrl;
+    });
+    const w = img.naturalWidth;
+    const h = img.naturalHeight;
+    if (w < 32 || h < 32) return dataUrl;
+
+    // Fast 96px thumbnail probe to measure average luma & RGB cast
+    const probeSize = 96;
+    const pc = document.createElement('canvas');
+    pc.width = probeSize;
+    pc.height = probeSize;
+    const pctx = pc.getContext('2d');
+    if (!pctx) return dataUrl;
+    pctx.drawImage(img, 0, 0, probeSize, probeSize);
+    const pd = pctx.getImageData(0, 0, probeSize, probeSize).data;
+
+    let sumR = 0;
+    let sumG = 0;
+    let sumB = 0;
+    let sumL = 0;
+    const total = probeSize * probeSize;
+    for (let i = 0; i < pd.length; i += 4) {
+      const r = pd[i];
+      const g = pd[i + 1];
+      const b = pd[i + 2];
+      sumR += r;
+      sumG += g;
+      sumB += b;
+      sumL += 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    }
+    const avgR = sumR / total;
+    const avgG = sumG / total;
+    const avgB = sumB / total;
+    const avgLuma = sumL / total / 255;
+    const warmCast = avgB > 8 && (avgR / avgB > 1.28 || avgG / avgB > 1.22);
+    const isLowLight = avgLuma < 0.42;
+
+    if (!isLowLight && !warmCast) return dataUrl;
+
+    // Enhance a clean vision copy (max 1400px) with gentle gray-world WB + shadow gamma lift
+    const scale = Math.min(1, 1400 / Math.max(w, h));
+    const cw = Math.max(1, Math.round(w * scale));
+    const ch = Math.max(1, Math.round(h * scale));
+    const c = document.createElement('canvas');
+    c.width = cw;
+    c.height = ch;
+    const ctx = c.getContext('2d');
+    if (!ctx) return dataUrl;
+    ctx.drawImage(img, 0, 0, cw, ch);
+
+    const imgData = ctx.getImageData(0, 0, cw, ch);
+    const d = imgData.data;
+
+    const meanRgb = Math.max(16, (avgR + avgG + avgB) / 3);
+    const gainR = warmCast ? Math.max(0.8, Math.min(1.36, meanRgb / Math.max(10, avgR))) : 1;
+    const gainG = warmCast ? Math.max(0.84, Math.min(1.28, meanRgb / Math.max(10, avgG))) : 1;
+    const gainB = warmCast ? Math.max(0.85, Math.min(1.42, meanRgb / Math.max(10, avgB))) : 1;
+    const gamma = isLowLight ? Math.max(0.56, Math.min(0.88, avgLuma / 0.48)) : 0.94;
+
+    const lutR = new Uint8ClampedArray(256);
+    const lutG = new Uint8ClampedArray(256);
+    const lutB = new Uint8ClampedArray(256);
+    for (let v = 0; v < 256; v++) {
+      const n = v / 255;
+      lutR[v] = Math.min(255, Math.round(Math.pow(Math.min(1, n * gainR), gamma) * 255));
+      lutG[v] = Math.min(255, Math.round(Math.pow(Math.min(1, n * gainG), gamma) * 255));
+      lutB[v] = Math.min(255, Math.round(Math.pow(Math.min(1, n * gainB), gamma) * 255));
+    }
+
+    for (let i = 0; i < d.length; i += 4) {
+      d[i] = lutR[d[i]];
+      d[i + 1] = lutG[d[i + 1]];
+      d[i + 2] = lutB[d[i + 2]];
+    }
+    ctx.putImageData(imgData, 0, 0);
+    return c.toDataURL('image/jpeg', 0.9);
+  } catch {
+    return dataUrl;
+  }
+}
+
 export async function analyzePinterestRoom(params: {
   imageDataUrl: string;
   roomWidthM: number;
@@ -626,13 +720,14 @@ export async function analyzePinterestRoom(params: {
   const key = (params.geminiKey || getSavedGeminiKey()).trim();
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (key) headers['x-gemini-key'] = key;
+  const visionImageDataUrl = await enhanceLowLightForVision(params.imageDataUrl);
 
   const runFetch = () =>
     fetch('/api/pinterest3d?action=analyze', {
       method: 'POST',
       headers,
       body: JSON.stringify({
-        imageDataUrl: params.imageDataUrl,
+        imageDataUrl: visionImageDataUrl,
         roomWidthM: params.roomWidthM,
         roomDepthM: params.roomDepthM,
         roomCeilingM: params.roomCeilingM,

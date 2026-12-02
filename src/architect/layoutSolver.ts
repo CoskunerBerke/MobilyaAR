@@ -1010,33 +1010,45 @@ export function applyArchitecturalRelationships(
     }
   }
 
-  // 3) Office chairs, vanity chairs & vanity poufs sit cleanly in front of their desk / vanity_table facing the tabletop!
+  // 3) Office chairs, classroom/desk chairs & vanity seats pair cleanly 1-to-1 in front of their desk / vanity_table
+  //    facing DIRECTLY toward the tabletop (chair backrest on the outside, ZERO leg overlap, ZERO backwards facing!)
   const desks = result.filter((o) => o.parametricKind === 'desk' || o.parametricKind === 'vanity_table');
+  const diningTablesForCheck = result.filter((o) => o.parametricKind === 'dining_table');
   const claimedByDeskOrVanity = new Set<string>();
-  for (const chair of result) {
-    const src = chair.pinterestItemId ? sourceItems.get(chair.pinterestItemId) : undefined;
-    const explicit = src?.anchorToId ? byPinId.get(src.anchorToId) : undefined;
-    const anchoredToDesk =
-      explicit &&
-      sameFloor(explicit, chair) &&
-      (explicit.parametricKind === 'desk' || explicit.parametricKind === 'vanity_table') &&
-      src?.relation === 'in_front_of';
-    const isDeskSeat =
-      chair.parametricKind === 'office_chair' ||
-      ((chair.parametricKind === 'dining_chair' || chair.parametricKind === 'ottoman') && Boolean(anchoredToDesk));
-    if (!isDeskSeat) continue;
+  const claimedDesks = new Set<string>();
 
-    const desk =
-      anchoredToDesk && explicit
-        ? explicit
-        : desks
-            .filter((d) => sameFloor(d, chair))
-            .sort((a, b) => Math.hypot(a.x - chair.x, a.z - chair.z) - Math.hypot(b.x - chair.x, b.z - chair.z))[0];
-    if (desk) {
-      const fwdX = Math.sin(desk.rot);
-      const fwdZ = Math.cos(desk.rot);
-      const dist = desk.depthM * 0.5 + chair.depthM * 0.42;
-      const cl = clampInsideFloor(
+  const placeChairAtDesk = (chair: ArchPlacedObject, desk: ArchPlacedObject) => {
+    const fwdX = Math.sin(desk.rot);
+    const fwdZ = Math.cos(desk.rot);
+    const dist = desk.depthM * 0.5 + chair.depthM * 0.52;
+    const isUpper = (chair.floorLevel || 0) === 1;
+    let cl = clampInsideFloor(
+      desk.x + fwdX * dist,
+      desk.z + fwdZ * dist,
+      chair.widthM * 0.5,
+      chair.depthM * 0.5,
+      project.widthM,
+      project.depthM,
+      mezBounds,
+      isUpper
+    );
+    // If room-boundary clamping pushed the chair back inside the desk, nudge freestanding desk slightly back along -fwd!
+    const actualDist = Math.hypot(cl.x - desk.x, cl.z - desk.z);
+    if (actualDist < desk.depthM * 0.5 + chair.depthM * 0.36 && !desk.attachedWall) {
+      const shiftNeed = dist - actualDist + 0.06;
+      const deskCl = clampInsideFloor(
+        desk.x - fwdX * shiftNeed,
+        desk.z - fwdZ * shiftNeed,
+        desk.widthM * 0.5,
+        desk.depthM * 0.5,
+        project.widthM,
+        project.depthM,
+        mezBounds,
+        isUpper
+      );
+      desk.x = deskCl.x;
+      desk.z = deskCl.z;
+      cl = clampInsideFloor(
         desk.x + fwdX * dist,
         desk.z + fwdZ * dist,
         chair.widthM * 0.5,
@@ -1044,14 +1056,60 @@ export function applyArchitecturalRelationships(
         project.widthM,
         project.depthM,
         mezBounds,
-        (chair.floorLevel || 0) === 1
+        isUpper
       );
-      chair.x = cl.x;
-      chair.z = cl.z;
-      chair.y = desk.y;
-      chair.rot = desk.rot + Math.PI; // face the desk/vanity!
-      claimedByDeskOrVanity.add(chair.id);
     }
+    chair.x = cl.x;
+    chair.z = cl.z;
+    chair.y = desk.y;
+    chair.rot = desk.rot + Math.PI; // chair front (+Z local) faces desk (-fwd); backrest (-Z local) stays behind sitter!
+    chair.attachedWall = undefined;
+    claimedByDeskOrVanity.add(chair.id);
+    claimedDesks.add(desk.id);
+  };
+
+  // Pass 3a: Chairs with explicit anchorToId pointing to a desk or vanity_table
+  for (const chair of result) {
+    if (
+      chair.parametricKind !== 'office_chair' &&
+      chair.parametricKind !== 'dining_chair' &&
+      chair.parametricKind !== 'ottoman'
+    ) {
+      continue;
+    }
+    const src = chair.pinterestItemId ? sourceItems.get(chair.pinterestItemId) : undefined;
+    const explicit = src?.anchorToId ? byPinId.get(src.anchorToId) : undefined;
+    if (
+      explicit &&
+      sameFloor(explicit, chair) &&
+      (explicit.parametricKind === 'desk' || explicit.parametricKind === 'vanity_table')
+    ) {
+      placeChairAtDesk(chair, explicit);
+    }
+  }
+
+  // Pass 3b: Remaining office_chair OR dining_chair when there are desks and no closer dining_table (1-to-1 greedy nearest)
+  for (const chair of result) {
+    if (claimedByDeskOrVanity.has(chair.id)) continue;
+    const isEligibleChair = chair.parametricKind === 'office_chair' || chair.parametricKind === 'dining_chair';
+    if (!isEligibleChair) continue;
+
+    const freeDesks = desks
+      .filter((d) => sameFloor(d, chair) && !claimedDesks.has(d.id))
+      .sort((a, b) => Math.hypot(a.x - chair.x, a.z - chair.z) - Math.hypot(b.x - chair.x, b.z - chair.z));
+    const nearestDesk = freeDesks[0];
+    if (!nearestDesk) continue;
+
+    const deskDist = Math.hypot(nearestDesk.x - chair.x, nearestDesk.z - chair.z);
+    if (chair.parametricKind === 'dining_chair') {
+      // Only pair dining_chair to a desk if no dining_table is closer and desk is reasonably nearby (classroom/study!)
+      const nearestTable = diningTablesForCheck
+        .filter((t) => sameFloor(t, chair))
+        .sort((a, b) => Math.hypot(a.x - chair.x, a.z - chair.z) - Math.hypot(b.x - chair.x, b.z - chair.z))[0];
+      const tableDist = nearestTable ? Math.hypot(nearestTable.x - chair.x, nearestTable.z - chair.z) : Infinity;
+      if (tableDist <= deskDist || deskDist > 3.2) continue;
+    }
+    placeChairAtDesk(chair, nearestDesk);
   }
 
   // 4) Dining chairs arrange cleanly around their dining_table facing inward (respecting explicit anchorToId & skipping kitchen islands!)
@@ -1533,6 +1591,41 @@ export function applyArchitecturalRelationships(
     if (obj.mountMode === 'wall' && obj.attachedWall) {
       const { rot } = wallForwardVector(obj.attachedWall);
       obj.rot = rot;
+    }
+  }
+
+  // 8b) Final Chair-vs-Desk Overlap Safety Guard: NEVER allow any chair to clip inside a desk or sit backwards inside it!
+  const finalDesks = result.filter((o) => o.parametricKind === 'desk' || o.parametricKind === 'vanity_table');
+  for (const chair of result) {
+    if (chair.parametricKind !== 'dining_chair' && chair.parametricKind !== 'office_chair') continue;
+    for (const desk of finalDesks) {
+      if (!sameFloor(chair, desk)) continue;
+      const dx = chair.x - desk.x;
+      const dz = chair.z - desk.z;
+      const cosR = Math.cos(-desk.rot);
+      const sinR = Math.sin(-desk.rot);
+      const localX = dx * cosR - dz * sinR;
+      const localZ = dx * sinR + dz * cosR;
+      const overlapX = desk.widthM * 0.5 + chair.widthM * 0.42 - Math.abs(localX);
+      const overlapZ = desk.depthM * 0.5 + chair.depthM * 0.42 - Math.abs(localZ);
+      if (overlapX > 0.04 && overlapZ > 0.04) {
+        const fwdX = Math.sin(desk.rot);
+        const fwdZ = Math.cos(desk.rot);
+        const safeDist = desk.depthM * 0.5 + chair.depthM * 0.52;
+        const cl = clampInsideFloor(
+          desk.x + fwdX * safeDist,
+          desk.z + fwdZ * safeDist,
+          chair.widthM * 0.5,
+          chair.depthM * 0.5,
+          project.widthM,
+          project.depthM,
+          mezBounds,
+          (chair.floorLevel || 0) === 1
+        );
+        chair.x = cl.x;
+        chair.z = cl.z;
+        chair.rot = desk.rot + Math.PI;
+      }
     }
   }
 

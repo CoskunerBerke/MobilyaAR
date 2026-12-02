@@ -795,7 +795,25 @@ export function buildParametricObject3D(
     const topT = 0.04;
     const legH = Math.max(0.45, H - topT);
     addBox(W, topT, D, 0, H - topT * 0.5, 0, topMat);
-    if (obj.parametricKind === 'desk' && W >= 1.0) {
+    const isClassroomDesk =
+      obj.parametricKind === 'desk' &&
+      (/s[ıi]ra|okul|s[ıi]n[ıi]f|student|classroom|school/i.test(obj.name) || (W < 0.98 && D <= 0.68));
+    if (isClassroomDesk) {
+      // Authentic student / classroom desk: open under-desk book tray + 4 slim steel legs (no vanity knobs, no fake PC!)
+      const trayY = H - topT - 0.12;
+      addBox(W - 0.14, 0.016, D - 0.14, 0, trayY, 0, metalMat, false);
+      addBox(W - 0.14, 0.09, 0.014, 0, trayY + 0.045, -(D - 0.14) * 0.5, metalMat, false);
+      addBox(0.014, 0.09, D - 0.14, -(W - 0.14) * 0.5, trayY + 0.045, 0, metalMat, false);
+      addBox(0.014, 0.09, D - 0.14, (W - 0.14) * 0.5, trayY + 0.045, 0, metalMat, false);
+      for (const sx of [-W * 0.44, W * 0.44]) {
+        for (const sz of [-D * 0.42, D * 0.42]) {
+          addBox(0.032, legH, 0.032, sx, legH * 0.5, sz, metalMat);
+        }
+      }
+      // Side stretchers connecting front & back legs cleanly
+      addBox(0.024, 0.024, D * 0.84, -W * 0.44, legH * 0.28, 0, metalMat, false);
+      addBox(0.024, 0.024, D * 0.84, W * 0.44, legH * 0.28, 0, metalMat, false);
+    } else if (obj.parametricKind === 'desk' && W >= 1.0) {
       // Right pedestal drawer unit + left slim steel frame legs
       const pedW = Math.min(0.45, W * 0.3);
       addBox(pedW, legH, D - 0.06, W * 0.5 - pedW * 0.5 - 0.03, legH * 0.5, 0, cabMat);
