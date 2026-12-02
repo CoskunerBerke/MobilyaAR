@@ -619,28 +619,24 @@ export function createWallTexture(pattern: WallPattern, colorHex: string, repeat
     ctx.fillRect(0, 0, size, size);
 
     if (pattern === 'smooth') {
-      // Ultra-clean seamless warm architectural matte plaster (fade to same-color alpha 0 so ZERO dark rings ever appear!)
-      for (let i = 0; i < 24; i++) {
-        const x = rand() * size;
-        const y = rand() * size;
-        const r = 48 + rand() * 64;
-        const d = (rand() - 0.5) * 6;
-        const cr = clamp255(rgb[0] + d);
-        const cg = clamp255(rgb[1] + d);
-        const cb = clamp255(rgb[2] + d);
-        for (let ox = -size; ox <= size; ox += size) {
-          for (let oy = -size; oy <= size; oy += size) {
-            const cx = x + ox;
-            const cy = y + oy;
-            if (cx + r < 0 || cx - r > size || cy + r < 0 || cy - r > size) continue;
-            const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
-            grad.addColorStop(0, `rgba(${cr},${cg},${cb},0.16)`);
-            grad.addColorStop(1, `rgba(${cr},${cg},${cb},0)`);
-            ctx.fillStyle = grad;
-            ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
-          }
-        }
+      // Silky architectural limewash matte plaster: subtle micro-grain & whisper-soft vertical trowel sheen (ZERO blotchy circles!)
+      const img = ctx.getImageData(0, 0, size, size);
+      const data = img.data;
+      for (let i = 0; i < data.length; i += 4) {
+        const n = (rand() - 0.5) * 4.5;
+        data[i] = clamp255(rgb[0] + n);
+        data[i + 1] = clamp255(rgb[1] + n);
+        data[i + 2] = clamp255(rgb[2] + n);
+        data[i + 3] = 255;
       }
+      ctx.putImageData(img, 0, 0);
+      // Whisper-soft seamless horizontal gradient band (+/- 2 RGB) for subtle natural mineral limewash depth
+      const lg = ctx.createLinearGradient(0, 0, 0, size);
+      lg.addColorStop(0, `rgba(${clamp255(rgb[0] + 3)},${clamp255(rgb[1] + 3)},${clamp255(rgb[2] + 2)},0.18)`);
+      lg.addColorStop(0.5, `rgba(${clamp255(rgb[0] - 2)},${clamp255(rgb[1] - 2)},${clamp255(rgb[2] - 2)},0.14)`);
+      lg.addColorStop(1, `rgba(${clamp255(rgb[0] + 3)},${clamp255(rgb[1] + 3)},${clamp255(rgb[2] + 2)},0.18)`);
+      ctx.fillStyle = lg;
+      ctx.fillRect(0, 0, size, size);
     } else if (pattern === 'boiserie') {
       const pad = 18;
       ctx.strokeStyle = shade(rgb, -24);
