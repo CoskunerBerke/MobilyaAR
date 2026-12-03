@@ -75,17 +75,22 @@ if [ ! -f /workspace/.trellis2_installed ]; then
   pip install -q wheel packaging ninja setuptools
   chmod +x setup.sh
   # Temel bagimliliklar
-  pip install -q imageio imageio-ffmpeg tqdm easydict opencv-python-headless trimesh transformers tensorboard pandas lpips zstandard kornia timm
+  pip install -q imageio imageio-ffmpeg tqdm easydict opencv-python-headless trimesh "transformers==4.57.6" tensorboard pandas lpips zstandard kornia timm
   pip install -q git+https://github.com/EasternJournalist/utils3d.git@9a4eb15e4021b67b12c460c7057d642626897ec8
-  # flash-attn zaten kuruluysa veya hazir binary wheel varsa kullan; yoksa 15 dk derleme beklemeden PyTorch 2.8 yerel SDPA kullan!
-  if ! python3 -c "import flash_attn" >/dev/null 2>&1; then
-    pip install -q --only-binary=:all: flash-attn || true
-  fi
   ./setup.sh --nvdiffrast --nvdiffrec --cumesh --o-voxel --flexgemm
   touch /workspace/.trellis2_installed
 else
   echo "  -> TRELLIS.2 kurulumu zaten hazir, dogrudan uretime geciliyor!"
 fi
+
+# transformers 5.x DINOv3ViTModel .layer -> .layers kirilmasini onle (4.57.6 garantisi, ~3 sn)
+python3 - <<'PY'
+import transformers
+if not transformers.__version__.startswith("4.57."):
+    import subprocess, sys
+    print(f"[FIX] transformers {transformers.__version__} -> 4.57.6 (DINOv3 uyumlulugu)...", flush=True)
+    subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "transformers==4.57.6"])
+PY
 
 if ! python3 -c "import flash_attn" >/dev/null 2>&1; then
   echo "[ATTENTION] PyTorch 2.8 + cp312 hazir FlashAttention-2.8.3 wheel kuruluyor (~5 sn)..."
