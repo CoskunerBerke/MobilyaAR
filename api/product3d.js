@@ -377,7 +377,12 @@ export default async function handler(req, res) {
           body: JSON.stringify({
             input: {
               task: 'product3d',
-              quality: 'studio',
+              quality: typeof body?.quality === 'string' && body.quality.trim() ? body.quality.trim() : 'studio',
+              target_faces: Number(body?.target_faces || 0) || undefined,
+              octree: Number(body?.octree || 0) || undefined,
+              num_views: Number(body?.num_views || 0) || undefined,
+              texture_size: Number(body?.texture_size || 0) || undefined,
+              seed: body?.seed !== undefined && body?.seed !== null ? Number(body.seed) : undefined,
               product_id: productId || undefined,
               r2_put_url: r2PutUrl || undefined,
               r2_public_url: r2PublicUrl || undefined,

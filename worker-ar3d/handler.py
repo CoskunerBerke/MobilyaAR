@@ -52,6 +52,7 @@ _STATE = {
     "rembg": None,
     "shape": None,
     "paint": None,
+    "paint_mode": None,
 }
 
 
@@ -64,12 +65,12 @@ def _vram_gb() -> float:
         return 0.0
 
 
-def _decode_image(data_str: str) -> Image.Image:
+def _decode_image(data_str: str, max_side: int = 1024) -> Image.Image:
     raw = data_str.split(",", 1)[1] if "," in data_str[:120] else data_str
     img = Image.open(io.BytesIO(base64.b64decode(raw)))
     img = ImageOps.exif_transpose(img).convert("RGB")
-    if max(img.size) > 1024:
-        s = 1024.0 / float(max(img.size))
+    if max(img.size) > max_side:
+        s = float(max_side) / float(max(img.size))
         img = img.resize(
             (max(64, int(round(img.width * s))), max(64, int(round(img.height * s)))),
             Image.Resampling.LANCZOS,
@@ -85,41 +86,36 @@ def _ensure_rembg():
     return _STATE["rembg"]
 
 
-def _clean_studio_background(rembg, rgb_img: Image.Image) -> Image.Image:
+def _clean_studio_background(rembg, rgb_img: Image.Image, out_max_side: int = 1024) -> Image.Image:
     """
     rembg çıktısındaki yarı saydam stüdyo zemin gölgelerini keskinleştirip atar;
-    böylece 3B şekil üretici mobilya ayaklarının altına sahte beyaz zemin levhası çizmez.
+    ince mobilya ayaklarını ve hazeran örgüsünü eritmeden temiz kare kadraj hazırlar.
     """
     rgba = rembg(rgb_img).convert("RGBA")
     arr = np.array(rgba)
     alpha = arr[:, :, 3]
 
-    # Zayıf gölge piksellerini temizle (stüdyo zemin gölgeleri genelde alpha 20..195 arası olur)
-    hard_mask = (alpha >= 205).astype(np.uint8) * 255
-    kernel = np.ones((3, 3), np.uint8)
-    hard_mask = cv2.morphologyEx(hard_mask, cv2.MORPH_OPEN, kernel)
-
-    # Sadece en büyük bağlı bileşeni (mobilyanın kendisini) koru -> kopuk gölge adalarını sil
+    # Zayıf gölge piksellerini temizle (ince ayaklara zarar vermeden alpha >= 175)
+    hard_mask = (alpha >= 175).astype(np.uint8) * 255
     num_labels, labels, stats, _ = cv2.connectedComponentsWithStats(hard_mask, connectivity=8)
     if num_labels > 1:
         areas = stats[1:, cv2.CC_STAT_AREA]
         main_label = 1 + int(np.argmax(areas))
         keep = (labels == main_label).astype(np.uint8) * 255
-        # Küçük 1 px kenar yumuşatması
         keep = cv2.GaussianBlur(keep, (3, 3), 0)
-        arr[:, :, 3] = np.where(keep > 120, alpha, 0)
+        arr[:, :, 3] = np.where(keep > 110, alpha, 0)
     else:
-        arr[:, :, 3] = np.where(alpha >= 205, alpha, 0)
+        arr[:, :, 3] = np.where(alpha >= 175, alpha, 0)
 
-    # Sıkı kırp ve temiz %10 çerçeve ile kareye ortala (Hunyuan3D Shape için en yüksek detay!)
+    # Sıkı kırp ve temiz %8 çerçeve ile kareye ortala (Hunyuan3D Shape için maksimum detay!)
     ys, xs = np.where(arr[:, :, 3] > 20)
     if len(xs) > 50 and len(ys) > 50:
         x0, x1 = int(xs.min()), int(xs.max()) + 1
         y0, y1 = int(ys.min()), int(ys.max()) + 1
         crop = Image.fromarray(arr[y0:y1, x0:x1], mode="RGBA")
-        side = int(round(max(crop.width, crop.height) * 1.18))
-        side = max(256, min(1024, side))
-        sc = (side * 0.84) / float(max(crop.width, crop.height))
+        side = int(round(max(crop.width, crop.height) * 1.14))
+        side = max(256, min(out_max_side, side))
+        sc = (side * 0.88) / float(max(crop.width, crop.height))
         nw, nh = max(16, int(round(crop.width * sc))), max(16, int(round(crop.height * sc)))
         crop = crop.resize((nw, nh), Image.Resampling.LANCZOS)
         out = Image.new("RGBA", (side, side), (0, 0, 0, 0))
@@ -203,13 +199,27 @@ def _get_shape_pipeline():
     return _STATE["shape"]
 
 
-def _get_paint_pipeline():
+def _get_paint_pipeline(n_views: int = 6, paint_res: Optional[int] = None, texture_size: int = 2048):
+    high_vram = _vram_gb() >= 36.0
+    if paint_res is None:
+        paint_res = 768 if high_vram else 512
+    want_key = (int(n_views), int(paint_res), int(texture_size))
+    if _STATE["paint"] is not None and _STATE.get("paint_mode") != want_key:
+        try:
+            del _STATE["paint"]
+        except Exception:
+            pass
+        _STATE["paint"] = None
+        _STATE["paint_mode"] = None
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+
     if _STATE["paint"] is None:
         from textureGenPipeline import Hunyuan3DPaintConfig, Hunyuan3DPaintPipeline
 
         t0 = time.time()
-        high_vram = _vram_gb() >= 36.0
-        conf = Hunyuan3DPaintConfig(max_num_view=6, resolution=768 if high_vram else 512)
+        conf = Hunyuan3DPaintConfig(max_num_view=int(n_views), resolution=int(paint_res))
         conf.multiview_pretrained_path = MODEL_DIR
         conf.multiview_cfg_path = os.path.join(HY3D_ROOT, "hy3dpaint", "cfgs", "hunyuan-paint-pbr.yaml")
         conf.custom_pipeline = os.path.join(HY3D_ROOT, "hy3dpaint", "hunyuanpaintpbr")
@@ -217,11 +227,12 @@ def _get_paint_pipeline():
         if os.path.isdir("/models/dinov2-giant"):
             conf.dino_ckpt_path = "/models/dinov2-giant"
         conf.render_size = 2048
-        conf.texture_size = 2048
+        conf.texture_size = int(texture_size)
         pipe = Hunyuan3DPaintPipeline(conf)
         _STATE["paint"] = pipe
+        _STATE["paint_mode"] = want_key
         print(
-            f"[ar3d-21] Paint PBR v2.1 yüklendi (res={conf.resolution}, vram={_vram_gb():.1f}GB, {time.time() - t0:.1f} sn)",
+            f"[ar3d-21] Paint PBR v2.1 yüklendi (views={n_views}, res={conf.resolution}, tex={conf.texture_size}, vram={_vram_gb():.1f}GB, {time.time() - t0:.1f} sn)",
             flush=True,
         )
     return _STATE["paint"]
@@ -418,10 +429,10 @@ def _build_pbr_glb_from_obj(
 
     albedo_pil = _resize_pil(Image.open(albedo_path).convert("RGB"), tex_max_side)
     tw_px, th_px = albedo_pil.size
-    albedo_tex = push_tex(albedo_pil, "pbr_albedo_2k", jpg_q)
+    albedo_tex = push_tex(albedo_pil, "pbr_albedo", jpg_q)
 
     # Gerçek Hunyuan3D-2.1 Roughness & Metallic + mobilya dielektrik kalibrasyonu
-    # (Kumaş/ahşapta gürültülü %20-30 metaliklik değerlerini 0'a indirir -> plastik/gri parlaklık YOK!)
+    # (Ahşap/lake parlaklığını korur, kadife kumaşta sahte metalikliği sıfırlar!)
     rgb_f = np.asarray(albedo_pil, dtype=np.float32) / 255.0
     lum = 0.2126 * rgb_f[:, :, 0] + 0.7152 * rgb_f[:, :, 1] + 0.0722 * rgb_f[:, :, 2]
     ao_u8 = np.clip(np.round(((lum ** 0.35) * 0.55 + 0.45) * 255.0), 115, 255).astype(np.uint8)
@@ -431,8 +442,8 @@ def _build_pbr_glb_from_obj(
             Image.open(roughness_path).convert("L").resize((tw_px, th_px), Image.Resampling.LANCZOS),
             dtype=np.float32,
         )
-        # Mobilya kumaş/ahşap doğal matlık aralığı (0.55..0.95)
-        rough_u8 = np.clip(np.round(r_raw * 0.75 + 75.0), 135, 245).astype(np.uint8)
+        # Lake/ceviz/pirinç parlaklığı (0.22..0.40) + kadife matlığı (0.75..0.95) doğal korunur
+        rough_u8 = np.clip(np.round(r_raw * 0.85 + 32.0), 55, 242).astype(np.uint8)
     else:
         rough_u8 = np.clip(np.round((0.86 - lum * 0.12) * 255.0), 165, 238).astype(np.uint8)
 
@@ -441,13 +452,13 @@ def _build_pbr_glb_from_obj(
             Image.open(metallic_path).convert("L").resize((tw_px, th_px), Image.Resampling.LANCZOS),
             dtype=np.float32,
         )
-        # Yalnızca gerçekten parlak metal (> 150) bölgeleri metalik bırak; kumaş & ahşap = 0!
-        metal_u8 = np.where(m_raw > 150.0, np.clip((m_raw - 150.0) * 2.2, 0, 230), 0.0).astype(np.uint8)
+        # Yalnızca gerçekten parlak metal (> 185) bölgeleri metalik bırak; kadife kumaş & ahşap = 0!
+        metal_u8 = np.where(m_raw > 185.0, np.clip((m_raw - 185.0) * 3.4, 0, 240), 0.0).astype(np.uint8)
     else:
         metal_u8 = np.zeros((th_px, tw_px), dtype=np.uint8)
 
     orm_pil = Image.fromarray(np.stack([ao_u8, rough_u8, metal_u8], axis=-1), mode="RGB")
-    orm_tex = push_tex(orm_pil, "pbr_orm_2k", max(84, jpg_q - 3))
+    orm_tex = push_tex(orm_pil, "pbr_orm", max(86, jpg_q - 2))
 
     if os.path.exists(normal_path):
         norm_pil = Image.open(normal_path).convert("RGB").resize((tw_px, th_px), Image.Resampling.LANCZOS)
@@ -464,11 +475,12 @@ def _build_pbr_glb_from_obj(
             axis=-1,
         )
         norm_pil = Image.fromarray(norm_arr, mode="RGB")
-    norm_tex = push_tex(norm_pil, "pbr_normal_2k", max(84, jpg_q - 4))
+    norm_tex = push_tex(norm_pil, "pbr_normal", max(88, jpg_q - 1))
 
     has_real_metal = bool(metal_u8.max() > 30)
+    k_label = max(1, tw_px // 1024)
     gltf = {
-        "asset": {"version": "2.0", "generator": "MekanAR Hunyuan3D-2.1 2K PBR"},
+        "asset": {"version": "2.0", "generator": f"MekanAR Hunyuan3D-2.1 {k_label}K PBR"},
         "scene": 0,
         "scenes": [{"nodes": [0]}],
         "nodes": [{"name": "MekanAR_Furniture", "mesh": 0}],
@@ -480,7 +492,7 @@ def _build_pbr_glb_from_obj(
         ],
         "materials": [
             {
-                "name": "MekanAR_PBR_21_2K",
+                "name": f"MekanAR_PBR_21_{k_label}K",
                 "pbrMetallicRoughness": {
                     "baseColorFactor": [1.0, 1.0, 1.0, 1.0],
                     "baseColorTexture": {"index": albedo_tex},
@@ -517,7 +529,7 @@ def _build_pbr_glb_from_obj(
     out.extend(new_json)
     out.extend(struct.pack("<II", len(bin_buf), 0x004E4942))
     out.extend(bin_buf)
-    return bytes(out), w_cm, d_cm, h_cm, (tw_px, th_px)
+    return bytes(out), w_cm, d_cm, h_cm, (tw_px, th_px), int(len(pts)), int(len(faces))
 
 
 def handler(job):
@@ -545,28 +557,59 @@ def handler(job):
         product_id = inp.get("product_id")
         r2_put_url = inp.get("r2_put_url")
         r2_public_url = inp.get("r2_public_url")
+        quality = str(inp.get("quality") or "studio").strip().lower()
+        is_ultra = quality in ("ultra", "ultra4k", "4k", "max")
+
+        req_faces = int(inp.get("target_faces") or (100000 if is_ultra else 40000))
+        req_faces = max(20000, min(200000, req_faces))
+        req_octree = int(inp.get("octree") or (512 if is_ultra else 384))
+        req_octree = max(256, min(512, req_octree))
+        req_views = int(inp.get("num_views") or (8 if is_ultra else 6))
+        req_views = max(4, min(9, req_views))
+        req_tex = int(inp.get("texture_size") or (4096 if is_ultra else 2048))
+        req_tex = 4096 if req_tex >= 3072 else 2048
+        req_seed = int(inp.get("seed")) if inp.get("seed") is not None else 42
 
         rembg = _ensure_rembg()
-        front_clean = _clean_studio_background(rembg, _decode_image(imgs_dict["front"]))
+        img_max = 1536 if is_ultra else 1024
+        front_clean = _clean_studio_background(rembg, _decode_image(imgs_dict["front"], max_side=img_max), out_max_side=img_max)
 
         low_vram = _vram_gb() < 36.0
+        os.environ["MEKANAR_TARGET_FACES"] = str(req_faces)
 
-        # 1) Şekil Üretimi: Hunyuan3D-2.1 Full (40 adım, octree 384)
+        # 1) Şekil Üretimi: Ultra4K modunda 512^3 octree + 50 adım (OOM güvenliğiyle otomatik düşürme!)
         shape_pipe = _get_shape_pipeline()
         if low_vram and torch.cuda.is_available():
             shape_pipe.to("cuda")
 
         t_shape = time.time()
-        with torch.no_grad():
-            mesh = shape_pipe(
-                image=front_clean,
-                num_inference_steps=40,
-                guidance_scale=7.5,
-                octree_resolution=384,
-                num_chunks=20000,
-                generator=torch.manual_seed(42),
-                output_type="trimesh",
-            )[0]
+        octree_candidates = []
+        for cand in (req_octree, 448, 384):
+            if cand <= req_octree and cand not in octree_candidates:
+                octree_candidates.append(cand)
+        steps = 50 if is_ultra else 40
+        mesh = None
+        used_octree = octree_candidates[-1]
+        for oct_res in octree_candidates:
+            try:
+                with torch.no_grad():
+                    mesh = shape_pipe(
+                        image=front_clean,
+                        num_inference_steps=steps,
+                        guidance_scale=7.5,
+                        octree_resolution=oct_res,
+                        num_chunks=10000 if oct_res >= 448 else 20000,
+                        generator=torch.manual_seed(req_seed),
+                        output_type="trimesh",
+                    )[0]
+                used_octree = oct_res
+                break
+            except torch.cuda.OutOfMemoryError:
+                print(f"[ar3d-21] octree={oct_res} VRAM sınırı -> bir alt çözünürlük deneniyor...", flush=True)
+                gc.collect()
+                torch.cuda.empty_cache()
+        if mesh is None:
+            raise RuntimeError("Şekil üretimi VRAM nedeniyle tamamlanamadı.")
         shape_sec = round(time.time() - t_shape, 2)
 
         # UV açma ve boyamadan ÖNCE olası stüdyo zemin levhasını temizle!
@@ -577,22 +620,49 @@ def handler(job):
             gc.collect()
             torch.cuda.empty_cache()
 
-        # 2) Gerçek 2K PBR Boyama: Hunyuan3D-2.1 Paint PBR + RealESRGAN x4 (downsample=False!)
+        # 2) Gerçek 2K / 4K PBR Boyama: Hunyuan3D-2.1 Paint PBR + RealESRGAN x4 (downsample=False + multi-view bugfix!)
         with tempfile.TemporaryDirectory(prefix="hy3d21_") as tmpdir:
             raw_mesh_path = os.path.join(tmpdir, "white_mesh.glb")
             out_obj_path = os.path.join(tmpdir, "textured_mesh.obj")
             mesh.export(raw_mesh_path)
 
-            paint_pipe = _get_paint_pipeline()
             t_paint = time.time()
-            with torch.no_grad():
-                paint_pipe(
-                    mesh_path=raw_mesh_path,
-                    image_path=front_clean,
-                    output_mesh_path=out_obj_path,
-                    use_remesh=True,
-                    save_glb=False,
-                )
+            high_vram = _vram_gb() >= 36.0
+            paint_attempts = [
+                (req_views, 768 if high_vram else 512),
+                (6, 512),
+            ]
+            # Remove duplicate attempts
+            seen_att = set()
+            uniq_attempts = []
+            for a in paint_attempts:
+                if a not in seen_att:
+                    seen_att.add(a)
+                    uniq_attempts.append(a)
+
+            used_views, used_paint_res = uniq_attempts[-1]
+            painted = False
+            for att_views, att_res in uniq_attempts:
+                try:
+                    paint_pipe = _get_paint_pipeline(n_views=att_views, paint_res=att_res, texture_size=req_tex)
+                    with torch.no_grad():
+                        paint_pipe(
+                            mesh_path=raw_mesh_path,
+                            image_path=front_clean,
+                            output_mesh_path=out_obj_path,
+                            use_remesh=True,
+                            save_glb=False,
+                        )
+                    used_views, used_paint_res = att_views, att_res
+                    painted = True
+                    break
+                except torch.cuda.OutOfMemoryError:
+                    print(f"[ar3d-21] Paint OOM (views={att_views}, res={att_res}) -> bir alt profile geçiliyor...", flush=True)
+                    gc.collect()
+                    if torch.cuda.is_available():
+                        torch.cuda.empty_cache()
+            if not painted:
+                raise RuntimeError("PBR doku boyama VRAM nedeniyle tamamlanamadı.")
             paint_sec = round(time.time() - t_paint, 2)
 
             if low_vram and torch.cuda.is_available():
@@ -601,19 +671,19 @@ def handler(job):
 
             use_direct_r2 = bool(r2_put_url and r2_public_url)
             if use_direct_r2:
-                final_glb, w_cm, d_cm, h_cm, tex_wh = _build_pbr_glb_from_obj(
+                final_glb, w_cm, d_cm, h_cm, tex_wh, v_cnt, f_cnt = _build_pbr_glb_from_obj(
                     out_obj_path,
                     width_cm=width_cm,
                     depth_cm=depth_cm,
                     height_cm=height_cm,
-                    tex_max_side=2048,
-                    jpg_q=92,
+                    tex_max_side=req_tex,
+                    jpg_q=95 if is_ultra else 92,
                 )
                 put_res = requests.put(
                     r2_put_url,
                     data=final_glb,
                     headers={"Content-Type": "model/gltf-binary"},
-                    timeout=90,
+                    timeout=180,
                 )
                 if not put_res.ok:
                     raise RuntimeError(f"R2 doğrudan yükleme başarısız ({put_res.status_code}): {put_res.text[:200]}")
@@ -621,7 +691,8 @@ def handler(job):
                 total_sec = round(time.time() - t_start, 2)
                 gpu_name = torch.cuda.get_device_name(0) if torch.cuda.is_available() else "cpu"
                 print(
-                    f"[ar3d-21] R2 DIRECT 2K OK: shape={shape_sec}s paint={paint_sec}s total={total_sec}s "
+                    f"[ar3d-21] R2 DIRECT OK ({quality}): octree={used_octree} faces={f_cnt} views={used_views} "
+                    f"paint_res={used_paint_res} shape={shape_sec}s paint={paint_sec}s total={total_sec}s "
                     f"tex={tex_wh[0]}x{tex_wh[1]} size={len(final_glb)/1024:.0f}KB dims={w_cm}x{d_cm}x{h_cm}cm gpu={gpu_name}",
                     flush=True,
                 )
@@ -636,18 +707,23 @@ def handler(job):
                     "dimensionsCm": f"{w_cm} × {d_cm} × {h_cm} cm",
                     "sizeKB": round(len(final_glb) / 1024.0, 1),
                     "texSize": f"{tex_wh[0]}x{tex_wh[1]}",
+                    "octree": used_octree,
+                    "vertsCount": v_cnt,
+                    "facesCount": f_cnt,
+                    "numViews": used_views,
+                    "paintRes": used_paint_res,
                     "shapeSec": shape_sec,
                     "paintSec": paint_sec,
                     "elapsedSec": total_sec,
-                    "model": "Hunyuan3D-2.1 Studio 2K PBR",
+                    "model": f"Hunyuan3D-2.1 Ultra {tex_wh[0]//1024}K PBR ({used_octree}^3, {f_cnt//1000}k tris)" if is_ultra else "Hunyuan3D-2.1 Studio 2K PBR",
                     "gpu": gpu_name,
                 }
 
-            final_glb, w_cm, d_cm, h_cm, tex_wh = _build_pbr_glb_from_obj(
+            final_glb, w_cm, d_cm, h_cm, tex_wh, v_cnt, f_cnt = _build_pbr_glb_from_obj(
                 out_obj_path, width_cm=width_cm, depth_cm=depth_cm, height_cm=height_cm, tex_max_side=1024, jpg_q=88
             )
             if len(final_glb) > MAX_FALLBACK_BASE64_BYTES:
-                final_glb, w_cm, d_cm, h_cm, tex_wh = _build_pbr_glb_from_obj(
+                final_glb, w_cm, d_cm, h_cm, tex_wh, v_cnt, f_cnt = _build_pbr_glb_from_obj(
                     out_obj_path, width_cm=width_cm, depth_cm=depth_cm, height_cm=height_cm, tex_max_side=768, jpg_q=82
                 )
 
@@ -662,6 +738,8 @@ def handler(job):
                 "dimensionsCm": f"{w_cm} × {d_cm} × {h_cm} cm",
                 "sizeKB": round(len(final_glb) / 1024.0, 1),
                 "texSize": f"{tex_wh[0]}x{tex_wh[1]}",
+                "vertsCount": v_cnt,
+                "facesCount": f_cnt,
                 "shapeSec": shape_sec,
                 "paintSec": paint_sec,
                 "elapsedSec": total_sec,
