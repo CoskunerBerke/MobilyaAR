@@ -14,6 +14,7 @@ import { preparePhotorealMaterial } from '../lib/roomRendering';
 import { buildParametricObject3D } from './parametricFurniture';
 import { buildArchitecturalRoom, type BuiltRoomResult } from './roomGeometryBuilder';
 import type { Scene3dsMaxContext } from './export3dsMax';
+import type { PathTraceContext } from './pathTraceRender';
 import { computeSolarLighting } from './solarMath';
 import {
   clampPositionToProjectWalls,
@@ -202,6 +203,8 @@ export type ArchCameraMode = 'free' | 'plan' | 'inside';
 export interface ArchViewportHandle {
   captureSnapshot: (hideSelection?: boolean) => string | null;
   getExportContext: () => Scene3dsMaxContext | null;
+  /** Live scene + camera for exact-geometry path-traced rendering (never moves or re-invents furniture) */
+  getPathTraceContext: () => (PathTraceContext & { aspect: number }) | null;
   resetCamera: (mode?: ArchCameraMode) => void;
   focusWall: (wall: WallId) => void;
   focusRoom: (roomId: string, angle?: 'corner' | 'eye') => void;
@@ -656,6 +659,34 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
         eng.scheduleRender(false);
         return url;
       },
+      getPathTraceContext: () => {
+        const eng = engineRef.current;
+        if (!eng) return null;
+        const hideObjects: THREE.Object3D[] = [
+          eng.selBox,
+          eng.guidesGroup,
+          eng.measureGroup,
+          eng.sunOrbGroup,
+          eng.sunRayLine,
+          eng.haloMesh,
+          eng.skyDome.mesh,
+        ];
+        if (eng.builtRoom) {
+          hideObjects.push(
+            eng.builtRoom.compassRingGroup,
+            eng.builtRoom.planOverlayGroup,
+            eng.builtRoom.room3dLabelsGroup
+          );
+        }
+        const size = eng.renderer.getSize(new THREE.Vector2());
+        return {
+          scene: eng.scene,
+          camera: eng.camera,
+          hideObjects,
+          rasterOnlyLights: [eng.hemiLight, eng.bounceLight],
+          aspect: size.x / Math.max(1, size.y),
+        };
+      },
       getExportContext: () => {
         const eng = engineRef.current;
         if (!eng) return null;
@@ -898,6 +929,7 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
       renderer.domElement.addEventListener('webglcontextrestored', onContextRestored, false);
 
       const scene = new THREE.Scene();
+      const interactionFast = { active: false };
       scene.background = new THREE.Color(0xddd8ce);
 
       // High-contrast architectural studio HDR PMREM environment (warm window softboxes + cool skylight + warm oak bounce)
@@ -1399,9 +1431,11 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
         skyDome.mesh.visible = mode === 'inside';
 
         if (fullRenderRef.current && mode !== 'plan') {
-          // Keep 60fps silky during live pointer drag by pausing heavy GTAO until drop; full GTAO+Bloom during orbit & walkthrough!
-          gtaoPass.enabled = !dragRef.current;
-          bloomPass.enabled = true;
+          // Heavy passes (GTAO normal/depth G-buffer re-render + Bloom) are paused during live orbit / drag so the
+          // 3D view never stutters; the full-quality frame snaps back the instant the pointer is released.
+          const fastInteraction = dragRef.current || interactionFast.active;
+          gtaoPass.enabled = !fastInteraction;
+          bloomPass.enabled = !fastInteraction;
           composer.render();
         } else {
           renderer.render(scene, camera);
@@ -1419,6 +1453,15 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
 
       const onControlChange = () => eng.scheduleRender(false);
       controls.addEventListener('change', onControlChange);
+      const onControlStart = () => {
+        interactionFast.active = true;
+      };
+      const onControlEnd = () => {
+        interactionFast.active = false;
+        eng.scheduleRender(false);
+      };
+      controls.addEventListener('start', onControlStart);
+      controls.addEventListener('end', onControlEnd);
 
       applyCameraPreset(camModeRef.current);
 
@@ -1447,6 +1490,8 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
         renderer.domElement.removeEventListener('webglcontextlost', onContextLost, false);
         renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored, false);
         controls.removeEventListener('change', onControlChange);
+      controls.removeEventListener('start', onControlStart);
+      controls.removeEventListener('end', onControlEnd);
         if (eng.rafScheduled) cancelAnimationFrame(eng.rafScheduled);
         if (fpsRef.current.walkRaf) cancelAnimationFrame(fpsRef.current.walkRaf);
         if (fpsRef.current.entryAnimRaf) cancelAnimationFrame(fpsRef.current.entryAnimRaf);

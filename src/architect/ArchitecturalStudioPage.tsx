@@ -5591,6 +5591,7 @@ export const ArchitecturalStudioPage: React.FC = () => {
           viewportRef.current?.resetCamera('free');
         }}
         onCaptureViewport={() => viewportRef.current?.captureSnapshot(true) || null}
+        getPathTraceContext={() => viewportRef.current?.getPathTraceContext() || null}
         onOpen3dsMaxExport={() => setExport3dsMaxOpen(true)}
         onClose={() => setRenderModalOpen(false)}
         onToast={showToast}

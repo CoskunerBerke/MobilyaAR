@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Aperture,
   Box,
   Camera,
   Check,
@@ -15,6 +16,7 @@ import {
   Layers,
   LayoutGrid,
   Loader2,
+  Lock,
   Moon,
   Sparkles,
   Sun,
@@ -24,6 +26,12 @@ import {
 } from 'lucide-react';
 import type { Product } from '../lib/products';
 import { PRODUCTS } from '../lib/products';
+import {
+  PATH_TRACE_QUALITIES,
+  isPathTracingSupported,
+  renderPathTracedScene,
+  type PathTraceContext,
+} from './pathTraceRender';
 import {
   fetchPinterestConfig,
   generatePhotorealRender,
@@ -54,6 +62,9 @@ export interface StudioRenderItem {
   presetLabel: string;
   userPrompt?: string;
   productMemoryCount?: number;
+  /** 'raytrace' = exact-geometry path-traced render of the live 3D scene; 'gemini' = generative AI restyle */
+  engine?: 'raytrace' | 'gemini';
+  samples?: number;
   snapshotDataUrl: string;
   renderImageDataUrl: string;
   referencePhotoUrl?: string;
@@ -85,6 +96,7 @@ interface Props {
   onFocusRoom: (roomId: string, angle: 'corner' | 'eye') => void;
   onResetHouseCamera?: () => void;
   onCaptureViewport: () => string | null;
+  getPathTraceContext?: () => (PathTraceContext & { aspect: number }) | null;
   onOpen3dsMaxExport?: () => void;
   onClose: () => void;
   onToast: (msg: string) => void;
@@ -247,6 +259,7 @@ export const RenderStudioModal: React.FC<Props> = ({
   onFocusRoom,
   onResetHouseCamera,
   onCaptureViewport,
+  getPathTraceContext,
   onOpen3dsMaxExport,
   onClose,
   onToast,
@@ -280,6 +293,18 @@ export const RenderStudioModal: React.FC<Props> = ({
   const [floorFinish, setFloorFinish] = useState<RenderFloorFinishMode>('chevron_walnut');
   const [decorDensity, setDecorDensity] = useState<RenderDecorDensityMode>('balanced');
   const [useProductMemory, setUseProductMemory] = useState<boolean>(true);
+  const ptSupported = useMemo(() => isPathTracingSupported() && Boolean(getPathTraceContext), [getPathTraceContext]);
+  const [renderEngine, setRenderEngine] = useState<'raytrace' | 'gemini'>('raytrace');
+  const [ptQualityId, setPtQualityId] = useState<'draft' | 'balanced' | 'high'>('balanced');
+  const [ptProgress, setPtProgress] = useState<{
+    samples: number;
+    target: number;
+    phase: string;
+    preview?: string;
+    label: string;
+  } | null>(null);
+  const ptAbortRef = useRef<AbortController | null>(null);
+  const [polishBusy, setPolishBusy] = useState<boolean>(false);
   const [showAllCatalogMemory, setShowAllCatalogMemory] = useState<boolean>(false);
   const [showApiKeyPanel, setShowApiKeyPanel] = useState<boolean>(false);
   const [geminiKeyInput, setGeminiKeyInput] = useState<string>(() => getSavedGeminiKey());
@@ -351,6 +376,7 @@ export const RenderStudioModal: React.FC<Props> = ({
     }
     if (launchOpts?.initialPrompt !== undefined) {
       setUserPrompt(launchOpts.initialPrompt);
+      if (launchOpts.initialPrompt.trim()) setRenderEngine('gemini');
     }
     if (history.length > 0 && !activeRenderId) {
       setActiveRenderId(history[0].id);
@@ -401,6 +427,121 @@ export const RenderStudioModal: React.FC<Props> = ({
     return `${r.name} (${r.dims}, ceiling ${project.ceilingM.toFixed(2)}m), ${project.windows.length} windows, ${project.doors.length} doors, ${project.curtainCoves.length} LED coves, ${project.objects.length} furniture items, sun hour ${project.sun.hour.toFixed(1)}.`;
   };
 
+  /**
+   * REAL path-traced render of the live 3D scene: exact same geometry, camera & furniture coordinates
+   * as the 3D viewport (nothing can be moved or re-invented), with true global illumination.
+   */
+  const runPathTraceTarget = async (
+    roomId: string,
+    angle: 'current' | 'corner' | 'eye',
+    label: string,
+    autoSelect = true
+  ): Promise<StudioRenderItem> => {
+    if (!getPathTraceContext) throw new Error('Gerçek render bu görünümde desteklenmiyor.');
+    if (roomId === 'house') {
+      onResetHouseCamera?.();
+      await waitFrames();
+    } else if (roomId !== 'current' && (angle === 'corner' || angle === 'eye')) {
+      onFocusRoom(roomId, angle);
+      await waitFrames();
+    }
+    const snap = onCaptureViewport();
+    const ctx = getPathTraceContext();
+    if (!ctx || !snap) throw new Error('3B sahne yakalanamadı. Önce 3B görünümün yüklendiğinden emin olun.');
+
+    const quality = PATH_TRACE_QUALITIES.find((q) => q.id === ptQualityId) || PATH_TRACE_QUALITIES[1];
+    const abort = new AbortController();
+    ptAbortRef.current = abort;
+    setPtProgress({ samples: 0, target: quality.samples, phase: 'preparing', label });
+
+    try {
+      const out = await renderPathTracedScene(ctx, {
+        quality,
+        aspect: ctx.aspect,
+        signal: abort.signal,
+        onProgress: (p) =>
+          setPtProgress((prev) => ({
+            samples: p.samples,
+            target: p.targetSamples,
+            phase: p.phase,
+            preview: p.previewDataUrl || prev?.preview,
+            label,
+          })),
+      });
+      if (out.samples < 2) throw new Error('Render çok erken durduruldu.');
+      const item: StudioRenderItem = {
+        id: `ren-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        label,
+        roomId,
+        angle,
+        presetId: `pt-${quality.id}`,
+        presetLabel: `Gerçek · ${quality.label}`,
+        engine: 'raytrace',
+        samples: out.samples,
+        productMemoryCount: project.objects.length,
+        snapshotDataUrl: snap,
+        renderImageDataUrl: out.dataUrl,
+        model: `Path Tracing · ${out.samples} örnek · ${out.width}×${out.height}`,
+        createdAt: new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }),
+      };
+      onAddRender(item);
+      if (autoSelect) {
+        setActiveRenderId(item.id);
+        setCompareMode(launchOpts?.defaultView || 'render');
+      }
+      return item;
+    } finally {
+      ptAbortRef.current = null;
+      setPtProgress(null);
+    }
+  };
+
+  /** Optional: Gemini cleans noise / adds micro-detail on top of the path-traced image with a hard layout lock */
+  const handleGeminiPolish = async (item: StudioRenderItem) => {
+    if (polishBusy || busyMsg) return;
+    setPolishBusy(true);
+    setErrorMsg(null);
+    try {
+      const res = await generatePhotorealRender({
+        snapshotDataUrl: item.renderImageDataUrl,
+        styleNote:
+          'Final polish pass on an already physically-rendered photograph. Keep exposure and color grading.',
+        roomSummary: buildRoomSummary(item.roomId === 'current' ? 'main' : item.roomId),
+        userPrompt:
+          'LAYOUT LOCK (ABSOLUTE): this image is already a finished physically-based render. DO NOT move, resize, reshape, add, remove or restyle ANY furniture, wall, window, floor pattern, rug or object. Keep every silhouette and edge in exactly the same pixel position. ONLY remove path-tracing noise/grain and fireflies, soften jagged edges, and add subtle realistic fabric/wood micro-texture. ' +
+          userPrompt.trim(),
+        renderSettings: {
+          windowView: 'auto',
+          cameraLens: '24mm',
+          wallFinish: 'preserve',
+          floorFinish: 'preserve',
+          decorDensity: 'minimal',
+          useProductMemory: false,
+        },
+        productMemories: [],
+        geminiKey: getSavedGeminiKey(),
+      });
+      const polished: StudioRenderItem = {
+        ...item,
+        id: `ren-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        presetLabel: `${item.presetLabel} + AI Rötuş`,
+        engine: 'gemini',
+        renderImageDataUrl: res.renderImageDataUrl,
+        snapshotDataUrl: item.renderImageDataUrl,
+        model: res.model,
+        createdAt: new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }),
+      };
+      onAddRender(polished);
+      setActiveRenderId(polished.id);
+      setCompareMode('split');
+      onToast('AI rötuş hazır — Önce/Sonra ile yerleşimin korunduğunu kontrol edin.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'AI rötuş yapılamadı.');
+    } finally {
+      setPolishBusy(false);
+    }
+  };
+
   const renderCapturedSnapshot = async (opts: {
     roomId: string;
     roomLabel: string;
@@ -448,6 +589,7 @@ export const RenderStudioModal: React.FC<Props> = ({
       presetId: activePreset.id,
       presetLabel: activePreset.short,
       userPrompt: userPrompt.trim() || undefined,
+      engine: 'gemini',
       productMemoryCount: collectedMemories.length,
       snapshotDataUrl: opts.snapshotDataUrl,
       renderImageDataUrl: res.renderImageDataUrl,
@@ -507,7 +649,7 @@ export const RenderStudioModal: React.FC<Props> = ({
     overrideRoomId?: string,
     overrideAngle?: 'current' | 'corner' | 'eye'
   ) => {
-    if (busyMsg) return;
+    if (busyMsg || ptProgress) return;
     const activeRoomId = overrideRoomId || targetRoomId;
     if (activeRoomId === 'all') {
       await handleRunAllRoomsBatch(overrideAngle === 'corner' ? 'corner' : cameraAngle);
@@ -524,14 +666,22 @@ export const RenderStudioModal: React.FC<Props> = ({
           ? launchOpts.referencePhoto.label
           : 'Mevcut 3B Açı'
         : rooms.find((r) => r.id === activeRoomId)?.name || 'Oda';
-    setBusyMsg(
-      useProductMemory && roomMemoriesPreview.length > 0
-        ? `${label} · Gemini V-Ray (${roomMemoriesPreview.length} ürün hafızası + prompt uygulanıyor)...`
-        : `${label} için Gemini fotogerçekçi V-Ray render üretiliyor...`
-    );
+    const useRaytrace = renderEngine === 'raytrace' && ptSupported;
+    if (!useRaytrace) {
+      setBusyMsg(
+        useProductMemory && roomMemoriesPreview.length > 0
+          ? `${label} · Gemini V-Ray (${roomMemoriesPreview.length} ürün hafızası + prompt uygulanıyor)...`
+          : `${label} için Gemini fotogerçekçi V-Ray render üretiliyor...`
+      );
+    }
     try {
-      await renderSingleTarget(activeRoomId, chosenAngle, launchOpts?.referencePhoto || null);
-      onToast(`${label} Gemini V-Ray renderı hazır!`);
+      if (useRaytrace) {
+        await runPathTraceTarget(activeRoomId, chosenAngle, label);
+        onToast(`${label} gerçek ışık hesaplı renderı hazır!`);
+      } else {
+        await renderSingleTarget(activeRoomId, chosenAngle, launchOpts?.referencePhoto || null);
+        onToast(`${label} Gemini V-Ray renderı hazır!`);
+      }
     } catch (err) {
       const raw = err instanceof Error ? err.message : 'Render üretilemedi.';
       setErrorMsg(
@@ -546,8 +696,30 @@ export const RenderStudioModal: React.FC<Props> = ({
   };
 
   const handleRunAllRoomsBatch = async (overrideAngle?: 'corner' | 'eye') => {
-    if (busyMsg) return;
+    if (busyMsg || ptProgress) return;
     const chosenAngle = overrideAngle || cameraAngle;
+
+    // Real path-traced renders use the whole GPU: render rooms one after another (exact geometry, no moved furniture)
+    if (renderEngine === 'raytrace' && ptSupported) {
+      setErrorMsg(null);
+      let done = 0;
+      try {
+        for (const r of rooms) {
+          await runPathTraceTarget(r.id, chosenAngle, r.name, false);
+          done++;
+        }
+        if (includeWholeHouseInBatch && rooms.length > 1) {
+          await runPathTraceTarget('house', 'corner', `Tüm Ev (${rooms.length} Oda)`, false);
+          done++;
+        }
+        setCompareMode(done >= 2 ? 'grid' : 'render');
+        onToast(`${done} oda gerçek ışık hesaplı renderlandı!`);
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : 'Toplu render sırasında hata oluştu.');
+        if (done > 0) setCompareMode('grid');
+      }
+      return;
+    }
     const targets: Array<{ id: string; name: string; angle: 'corner' | 'eye' }> = rooms.map((r) => ({
       id: r.id,
       name: r.name,
@@ -721,7 +893,7 @@ export const RenderStudioModal: React.FC<Props> = ({
     <div
       className="fixed inset-0 z-50 bg-black/75 backdrop-blur-[2px] flex items-center justify-center p-2 sm:p-4"
       onClick={() => {
-        if (!busyMsg) onClose();
+        if (!busyMsg && !ptProgress) onClose();
       }}
     >
       <div
@@ -772,7 +944,7 @@ export const RenderStudioModal: React.FC<Props> = ({
 
             <button
               type="button"
-              disabled={Boolean(busyMsg)}
+              disabled={Boolean(busyMsg) || Boolean(ptProgress)}
               onClick={onClose}
               className="p-2 border border-white/20 hover:border-white text-white/80 hover:text-white disabled:opacity-40 transition shrink-0"
               aria-label="Kapat"
@@ -845,6 +1017,87 @@ export const RenderStudioModal: React.FC<Props> = ({
                 </div>
               )}
 
+              {/* 00 · RENDER MOTORU: Exact-geometry path tracing (default) vs generative Gemini restyle */}
+              <div className="space-y-2">
+                <p className="text-[10px] font-mono uppercase tracking-wider text-stone-500 font-semibold">
+                  Render Motoru
+                </p>
+                <div className="grid grid-cols-1 gap-1.5">
+                  <button
+                    type="button"
+                    disabled={Boolean(busyMsg) || !ptSupported}
+                    onClick={() => setRenderEngine('raytrace')}
+                    className={`p-2.5 border text-left transition ${
+                      renderEngine === 'raytrace' && ptSupported
+                        ? 'border-stone-950 bg-stone-950 text-white'
+                        : 'border-stone-200 bg-white text-stone-800 hover:border-stone-600 disabled:opacity-50'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2 text-[11px] font-bold">
+                      <Lock className="w-3.5 h-3.5 shrink-0" />
+                      Gerçek Işık Hesaplı Render (Yerleşim %100 Birebir)
+                    </span>
+                    <span className="block text-[10px] mt-1 leading-snug opacity-80">
+                      Gördüğünüz 3B sahneyi aynen path tracing ile hesaplar: eşyalar yerinden oynamaz, şekilleri bozulmaz.
+                      Gerçek güneş, gökyüzü ve sıçrayan ışık, yumuşak temas gölgeleri.
+                      {!ptSupported ? ' (Bu tarayıcıda WebGL2 yok.)' : ''}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={Boolean(busyMsg)}
+                    onClick={() => setRenderEngine('gemini')}
+                    className={`p-2.5 border text-left transition ${
+                      renderEngine === 'gemini'
+                        ? 'border-stone-950 bg-stone-950 text-white'
+                        : 'border-stone-200 bg-white text-stone-800 hover:border-stone-600'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2 text-[11px] font-bold">
+                      <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                      Gemini AI Stil Render (Yaratıcı)
+                    </span>
+                    <span className="block text-[10px] mt-1 leading-snug opacity-80">
+                      Prompt ile manzara, dekor ve atmosfer ekler. Dikkat: yapay zeka olduğu için eşyaların yerini ve
+                      şeklini değiştirebilir.
+                    </span>
+                  </button>
+                </div>
+
+                {renderEngine === 'raytrace' && ptSupported && (
+                  <div className="space-y-1 pt-1">
+                    <span className="text-[10px] font-mono text-stone-500">Kalite (süre ekran kartınıza bağlıdır)</span>
+                    <div className="grid grid-cols-3 gap-1">
+                      {PATH_TRACE_QUALITIES.map((q) => (
+                        <button
+                          key={q.id}
+                          type="button"
+                          disabled={Boolean(busyMsg)}
+                          onClick={() => setPtQualityId(q.id)}
+                          className={`py-2 px-1 border text-center transition ${
+                            ptQualityId === q.id
+                              ? 'border-stone-950 bg-stone-950 text-white'
+                              : 'border-stone-200 bg-white text-stone-800 hover:border-stone-600'
+                          }`}
+                        >
+                          <span className="block text-[10px] font-bold leading-tight">{q.label}</span>
+                          <span className="block text-[9px] font-mono opacity-70 mt-0.5">
+                            {q.heightPx}p · {q.samples} örnek
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                    <p className="text-[10px] text-stone-500 leading-snug">
+                      Render sırasında istediğiniz an <strong>Şimdi Bitir</strong> diyebilirsiniz; o ana kadar
+                      hesaplanan görüntü kaydedilir. Sonrasında isterseniz sonucu Gemini ile gürültüden
+                      arındırabilirsiniz (yerleşim kilitli).
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              {renderEngine === 'gemini' && (
+              <>
               {/* 01 · GEMINI RENDER PROMPTU (Direct User Prompt Control) */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
@@ -1145,6 +1398,9 @@ export const RenderStudioModal: React.FC<Props> = ({
                 </div>
               </div>
 
+              </>
+              )}
+
               {/* 04 · Room / Angle Target */}
               <div className="space-y-2 border-t border-stone-200 pt-4">
                 <p className="text-[10px] font-mono uppercase tracking-wider text-stone-500 font-semibold">
@@ -1277,24 +1533,30 @@ export const RenderStudioModal: React.FC<Props> = ({
             <div className="p-4 border-t border-stone-200 bg-white space-y-2 shrink-0">
               <button
                 type="button"
-                disabled={Boolean(busyMsg)}
+                disabled={Boolean(busyMsg) || Boolean(ptProgress) || polishBusy}
                 onClick={() => void handleRunSingleRender()}
                 className="w-full py-3 bg-stone-950 hover:bg-stone-800 disabled:opacity-50 text-white text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition"
               >
-                {busyMsg ? (
+                {busyMsg || ptProgress ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
                 ) : targetRoomId === 'all' ? (
                   <Layers className="w-4 h-4" />
+                ) : renderEngine === 'raytrace' && ptSupported ? (
+                  <Aperture className="w-4 h-4 text-[#e0c09a]" />
                 ) : (
                   <Sparkles className="w-4 h-4 text-[#e0c09a]" />
                 )}
                 <span>
-                  {busyMsg
+                  {ptProgress
+                    ? `Işık Hesaplanıyor ${Math.min(100, Math.round((ptProgress.samples / Math.max(1, ptProgress.target)) * 100))}%`
+                    : busyMsg
                     ? batchProgress
                       ? `Paralel Render (${batchProgress.cur}/${batchProgress.total})`
                       : 'Gemini V-Ray Render Üretiliyor...'
                     : targetRoomId === 'all'
-                    ? `Tüm Odaları Aynı Anda Renderla (${rooms.length})`
+                    ? `Tüm Odaları Renderla (${rooms.length})`
+                    : renderEngine === 'raytrace' && ptSupported
+                    ? 'Gerçek Işık Hesaplı Render Al'
                     : 'Gemini ile V-Ray Render Al'}
                 </span>
               </button>
@@ -1388,6 +1650,18 @@ export const RenderStudioModal: React.FC<Props> = ({
                       <span>Tümünü İndir</span>
                     </button>
                   )}
+                  {activeItem.engine === 'raytrace' && (
+                    <button
+                      type="button"
+                      disabled={polishBusy || Boolean(busyMsg) || Boolean(ptProgress)}
+                      onClick={() => void handleGeminiPolish(activeItem)}
+                      className="px-2.5 py-1 border border-[#e0c09a]/60 hover:border-[#e0c09a] text-[#e0c09a] text-[11px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition disabled:opacity-50"
+                      title="Gemini yalnızca gürültüyü temizler ve doku inceliği ekler; yerleşim kilitlidir"
+                    >
+                      {polishBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+                      <span>{polishBusy ? 'Rötuşlanıyor...' : 'AI Temizle (Yerleşim Kilitli)'}</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => downloadImage(activeItem.renderImageDataUrl, `${activeItem.label}-${activeItem.presetLabel}`)}
@@ -1401,7 +1675,16 @@ export const RenderStudioModal: React.FC<Props> = ({
             </div>
 
             {/* Active Render Applied Prompt & Product Memory Info Strip */}
-            {activeItem && (activeItem.userPrompt || (activeItem.productMemoryCount ?? 0) > 0) && (
+            {activeItem && activeItem.engine === 'raytrace' && (
+              <div className="px-4 py-2 border-b border-white/10 bg-[#171614] flex flex-wrap items-center justify-between gap-2 text-[11px] shrink-0">
+                <p className="text-stone-300 truncate max-w-[75%]">
+                  <span className="font-mono text-[10px] uppercase text-[#e0c09a] mr-2">Gerçek Render:</span>
+                  3B sahnedeki tüm eşyalar kendi konum, ölçü ve şekliyle birebir hesaplandı.
+                </p>
+                <span className="font-mono text-[10px] text-stone-400 shrink-0">{activeItem.samples || 0} örnek</span>
+              </div>
+            )}
+            {activeItem && activeItem.engine !== 'raytrace' && (activeItem.userPrompt || (activeItem.productMemoryCount ?? 0) > 0) && (
               <div className="px-4 py-2 border-b border-white/10 bg-[#171614] flex flex-wrap items-center justify-between gap-2 text-[11px] shrink-0">
                 <p className="text-stone-300 truncate max-w-[75%]" title={activeItem.userPrompt || ''}>
                   <span className="font-mono text-[10px] uppercase text-[#e0c09a] mr-2">Uygulanan Prompt:</span>
@@ -1415,6 +1698,39 @@ export const RenderStudioModal: React.FC<Props> = ({
 
             {/* Main Preview Stage */}
             <div className="flex-1 min-h-[280px] relative flex items-center justify-center p-3 sm:p-5 overflow-hidden">
+              {ptProgress && (
+                <div className="absolute inset-0 z-30 bg-black/88 flex flex-col items-center justify-center gap-3 text-center px-6">
+                  {ptProgress.preview && (
+                    <img
+                      src={ptProgress.preview}
+                      alt="Canlı render önizleme"
+                      className="max-h-[56%] max-w-full object-contain border border-white/15"
+                    />
+                  )}
+                  <p className="font-display text-sm sm:text-base font-bold text-white">
+                    {ptProgress.label} · {ptProgress.phase === 'building' || ptProgress.phase === 'preparing'
+                      ? 'Sahne ışık hesabına hazırlanıyor...'
+                      : `Işık hesaplanıyor: ${ptProgress.samples} / ${ptProgress.target} örnek`}
+                  </p>
+                  <div className="w-full max-w-md h-1.5 bg-white/10">
+                    <div
+                      className="h-full bg-[#e0c09a] transition-all"
+                      style={{ width: `${Math.min(100, (ptProgress.samples / Math.max(1, ptProgress.target)) * 100)}%` }}
+                    />
+                  </div>
+                  <p className="text-[11px] text-stone-400 max-w-md">
+                    Görüntü her saniye netleşir. Yeterince temiz görünce <strong className="text-white">Şimdi Bitir</strong>
+                    {' '}diyerek o ana kadarki sonucu kaydedebilirsiniz.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => ptAbortRef.current?.abort()}
+                    className="px-4 py-2 bg-white hover:bg-[#efe9df] text-stone-950 text-xs font-bold transition"
+                  >
+                    Şimdi Bitir ve Kaydet
+                  </button>
+                </div>
+              )}
               {busyMsg && (
                 <div className="absolute inset-0 z-30 bg-black/82 backdrop-blur-sm flex flex-col items-center justify-center gap-3 text-center px-6">
                   <Loader2 className="w-8 h-8 animate-spin text-[#e0c09a]" />
