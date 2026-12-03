@@ -22,7 +22,9 @@ if ! command -v sudo >/dev/null 2>&1; then
 fi
 
 export HF_HOME="/workspace/hf_cache"
-export MAX_JOBS="$(nproc)"
+# 50GB RAM uzerinde paralel nvcc derlemesinin bellegi tasirmamasi icin MAX_JOBS<=12 sinirla
+NCPU="$(nproc)"
+export MAX_JOBS="$(( NCPU > 12 ? 12 : NCPU ))"
 if [ -d /usr/local/cuda ]; then
   export CUDA_HOME="/usr/local/cuda"
 fi
@@ -37,13 +39,17 @@ python3 - <<'PY'
 import os, sys
 from huggingface_hub import HfApi
 api = HfApi(token=os.environ["HF_TOKEN"])
-for repo in ["facebook/dinov3-vitl16-pretrain-lvd1689m", "briaai/RMBG-2.0", "microsoft/TRELLIS.2-4B"]:
+checks = [
+    ("facebook/dinov3-vitl16-pretrain-lvd1689m", "config.json"),
+    ("briaai/RMBG-2.0", "config.json"),
+    ("microsoft/TRELLIS.2-4B", "pipeline.json"),
+]
+for repo, fname in checks:
     try:
-        api.hf_hub_download(repo_id=repo, filename="config.json", local_dir="/tmp/hf_check")
+        api.hf_hub_download(repo_id=repo, filename=fname, local_dir="/tmp/hf_check")
         print(f"  [OK] Erisim acik: {repo}", flush=True)
     except Exception as e:
         print(f"\n[BEKLEMEDE] {repo} erisimi henuz acilmamis: {e}", flush=True)
-        print("Meta DINOv3 onayi acilinca ayni komutu tekrar calistirin!", flush=True)
         sys.exit(2)
 PY
 
