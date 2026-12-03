@@ -8,9 +8,6 @@ echo "========================================================================"
 if [ -z "${HF_TOKEN:-}" ]; then
   echo ""
   echo "HATA: HF_TOKEN ortam degiskeni tanimli degil!"
-  echo "Microsoft TRELLIS.2-4B icindeki Meta DINOv3 ve RMBG-2.0 agirliklari icin"
-  echo "ucretsiz HuggingFace token gereklidir."
-  echo ""
   echo "Su sekilde calistirin:"
   echo '  export HF_TOKEN="hf_SENIN_TOKENIN"'
   echo '  curl -sSL https://raw.githubusercontent.com/CoskunerBerke/MobilyaAR/main/public/runpod/run_trellis2_1536.sh | bash'
@@ -18,19 +15,42 @@ if [ -z "${HF_TOKEN:-}" ]; then
   exit 1
 fi
 
+# RunPod root konteynerinde sudo yoksa hafif yonlendirici olustur (setup.sh uyumu)
+if ! command -v sudo >/dev/null 2>&1; then
+  printf '#!/bin/sh\nexec "$@"\n' > /usr/local/bin/sudo
+  chmod +x /usr/local/bin/sudo
+fi
+
 export HF_HOME="/workspace/hf_cache"
+export MAX_JOBS="$(nproc)"
 mkdir -p "$HF_HOME" /workspace/trellis2_inputs /workspace/trellis2_out
+
+echo "[0/4] HuggingFace erisim onayi kontrol ediliyor (Meta DINOv3 + RMBG-2.0)..."
+pip install -q huggingface_hub
+python3 - <<'PY'
+import os, sys
+from huggingface_hub import HfApi
+api = HfApi(token=os.environ["HF_TOKEN"])
+for repo in ["facebook/dinov3-vitl16-pretrain-lvd1689m", "briaai/RMBG-2.0", "microsoft/TRELLIS.2-4B"]:
+    try:
+        api.hf_hub_download(repo_id=repo, filename="config.json", local_dir="/tmp/hf_check")
+        print(f"  [OK] Erisim acik: {repo}", flush=True)
+    except Exception as e:
+        print(f"\n[BEKLEMEDE] {repo} erisimi henuz acilmamis: {e}", flush=True)
+        print("Meta DINOv3 onayi acilinca ayni komutu tekrar calistirin!", flush=True)
+        sys.exit(2)
+PY
 
 RAW_BASE="https://raw.githubusercontent.com/CoskunerBerke/MobilyaAR/main/public/runpod"
 
-echo "[1/4] 3 urunun stüdyo girdi görselleri ve üretim betiği indiriliyor..."
+echo "[1/4] 3 urunun studyo girdi gorselleri ve uretim betigi indiriliyor..."
 curl -fSL "$RAW_BASE/trellis2_inputs/hazeran-gri-kadife-kanepe.png" -o /workspace/trellis2_inputs/hazeran-gri-kadife-kanepe.png
 curl -fSL "$RAW_BASE/trellis2_inputs/piliseli-fume-kadife-berjer.png" -o /workspace/trellis2_inputs/piliseli-fume-kadife-berjer.png
 curl -fSL "$RAW_BASE/trellis2_inputs/ceviz-cerceveli-krem-piliseli-kanepe.png" -o /workspace/trellis2_inputs/ceviz-cerceveli-krem-piliseli-kanepe.png
 curl -fSL "$RAW_BASE/generate_trellis2_salon.py" -o /workspace/generate_trellis2_salon.py
 
-echo "[2/4] Sistem paketleri ve Microsoft TRELLIS.2 reposu hazırlanıyor..."
-apt-get update -qq && apt-get install -y -qq git libjpeg-dev libpng-dev libgl1 libglib2.0-0 ninja-build >/dev/null
+echo "[2/4] Sistem kutuphaneleri ve Microsoft TRELLIS.2 reposu hazirlaniyor..."
+apt-get update -qq && apt-get install -y -qq git libjpeg-dev zlib1g-dev libpng-dev libgl1 libglib2.0-0 ninja-build >/dev/null
 
 if [ ! -d /workspace/TRELLIS.2 ]; then
   git clone --recursive https://github.com/microsoft/TRELLIS.2.git /workspace/TRELLIS.2
@@ -38,15 +58,19 @@ fi
 
 cd /workspace/TRELLIS.2
 
-echo "[3/4] TRELLIS.2-4B + O-Voxel + CuMesh + FlexGEMM + FlashAttn derleniyor (~5-7 dk)..."
+echo "[3/4] TRELLIS.2-4B + O-Voxel + CuMesh + FlexGEMM + FlashAttn kuruluyor (~4-6 dk)..."
 if [ ! -f /workspace/.trellis2_installed ]; then
+  pip install -q wheel packaging ninja setuptools
   chmod +x setup.sh
-  ./setup.sh --basic --flash-attn --nvdiffrast --nvdiffrec --cumesh --o-voxel --flexgemm
-  pip install -q trimesh huggingface_hub
+  # Temel bagimliliklar (pillow-simd hataya duserse normal Pillow ile devam et)
+  pip install -q imageio imageio-ffmpeg tqdm easydict opencv-python-headless trimesh transformers tensorboard pandas lpips zstandard kornia timm
+  pip install -q git+https://github.com/EasternJournalist/utils3d.git@9a4eb15e4021b67b12c460c7057d642626897ec8
+  pip install -q flash-attn==2.7.3 --no-build-isolation || pip install -q flash-attn --no-build-isolation
+  ./setup.sh --nvdiffrast --nvdiffrec --cumesh --o-voxel --flexgemm
   touch /workspace/.trellis2_installed
 else
-  echo "  -> TRELLIS.2 kurulumu zaten hazır, doğrudan üretime geçiliyor!"
+  echo "  -> TRELLIS.2 kurulumu zaten hazir, dogrudan uretime geciliyor!"
 fi
 
-echo "[4/4] 3 Lüks Salon Mobilyası TRELLIS.2-4B (1536^3 · 4K PBR) ile üretiliyor..."
+echo "[4/4] 3 Luks Salon Mobilyasi TRELLIS.2-4B (1536^3 · 4K PBR) ile uretiliyor..."
 PYTHONPATH="/workspace/TRELLIS.2:${PYTHONPATH:-}" python3 /workspace/generate_trellis2_salon.py
