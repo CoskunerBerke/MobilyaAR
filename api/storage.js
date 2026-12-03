@@ -185,6 +185,14 @@ function deriveSigningKey(secretAccessKey, dateStamp, region = 'auto', service =
 }
 
 export function presignR2PutUrl(r2, key, expiresSec = 600) {
+  return presignR2MethodUrl(r2, 'PUT', key, expiresSec);
+}
+
+export function presignR2GetUrl(r2, key, expiresSec = 3600) {
+  return presignR2MethodUrl(r2, 'GET', key, expiresSec);
+}
+
+function presignR2MethodUrl(r2, method, key, expiresSec = 600) {
   const { amzDate, dateStamp } = getAmzTimestamps();
   const region = 'auto';
   const service = 's3';
@@ -205,7 +213,7 @@ export function presignR2PutUrl(r2, key, expiresSec = 600) {
 
   const canonicalHeaders = `host:${r2.host}\n`;
   const canonicalRequest = [
-    'PUT',
+    method,
     canonicalUri,
     canonicalQuery,
     canonicalHeaders,
@@ -452,6 +460,23 @@ export default async function handler(req, res) {
           error: err instanceof Error ? err.message : 'Ürün bilgisi okunamadı.',
         });
       }
+    }
+
+    // 4b) Büyük 4K .GLB dosyaları için doğrudan Cloudflare R2 imzalı GET indirme bağlantısı (4.5 MB Vercel limitine takılmaz!)
+    if (action === 'presignGet') {
+      const key = typeof req.query?.key === 'string' ? req.query.key.trim() : '';
+      if (!isSafeStorageKey(key)) {
+        return res.status(400).json({ ok: false, error: 'Geçersiz dosya anahtarı.' });
+      }
+      if (env.provider !== 'r2' || !env.r2) {
+        return res.status(404).json({ ok: false, error: 'R2 deposu aktif değil.' });
+      }
+      res.setHeader('Cache-Control', 'no-store');
+      return res.status(200).json({
+        ok: true,
+        key,
+        downloadUrl: presignR2GetUrl(env.r2, key, 3600),
+      });
     }
 
     // 4) R2 Edge CDN Dosya Sunucu (Türkiye ISS'lerinin *.r2.dev engelini aşar, 1 yıl Edge önbellekli!)
