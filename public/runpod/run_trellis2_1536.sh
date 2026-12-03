@@ -88,9 +88,24 @@ else
 fi
 
 if ! python3 -c "import flash_attn" >/dev/null 2>&1; then
-  export ATTN_BACKEND="sdpa"
-  export SPARSE_ATTN_BACKEND="sdpa"
-  echo "[ATTENTION] PyTorch yerel Flash-SDPA motoru aktif (ATTN_BACKEND=sdpa)"
+  echo "[ATTENTION] PyTorch 2.8 + cp312 hazir FlashAttention-2.8.3 wheel kuruluyor (~5 sn)..."
+  FA_WHL="$(python3 - <<'PY'
+import torch
+abi = "TRUE" if torch._C._GLIBCXX_USE_CXX11_ABI else "FALSE"
+print(f"https://github.com/Dao-AILab/flash-attention/releases/download/v2.8.3/flash_attn-2.8.3%2Bcu12torch2.8cxx11abi{abi}-cp312-cp312-linux_x86_64.whl")
+PY
+)"
+  pip install -q --no-deps "$FA_WHL" || pip install -q xformers
+fi
+
+if python3 -c "import flash_attn" >/dev/null 2>&1; then
+  export ATTN_BACKEND="flash_attn"
+  export SPARSE_ATTN_BACKEND="flash_attn"
+  echo "[ATTENTION] FlashAttention-2 aktif!"
+else
+  export ATTN_BACKEND="xformers"
+  export SPARSE_ATTN_BACKEND="xformers"
+  echo "[ATTENTION] xFormers aktif!"
 fi
 
 echo "[4/4] 3 Luks Salon Mobilyasi TRELLIS.2-4B (1536^3 / 1024^3 · 4K PBR) ile uretiliyor..."
