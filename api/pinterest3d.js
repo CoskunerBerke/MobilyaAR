@@ -1171,16 +1171,166 @@ CRITICAL RULES:
     }
 
     if (action === 'photorealRender') {
-      const { snapshotDataUrl, referencePhotoDataUrl = '', styleNote = '', roomSummary = '' } = req.body || {};
+      const {
+        snapshotDataUrl,
+        referencePhotoDataUrl = '',
+        styleNote = '',
+        roomSummary = '',
+        userPrompt = '',
+        productMemories = [],
+        renderSettings = {},
+      } = req.body || {};
       const snap = splitDataUrl(snapshotDataUrl);
       if (!snap) {
         return res.status(400).json({ ok: false, error: '3B sahne görüntüsü alınamadı.' });
       }
       const refImg = referencePhotoDataUrl ? splitDataUrl(referencePhotoDataUrl) : null;
 
-      // When a Pinterest reference photo is attached, use flagship high-fidelity image models first so
-      // exact furniture silhouettes, chandeliers, wall motifs, and textures transfer faithfully!
-      const renderModels = refImg
+      const memoriesArr = Array.isArray(productMemories) ? productMemories.slice(0, 14) : [];
+      const attachedProductRefs = [];
+      for (const pm of memoriesArr) {
+        if (attachedProductRefs.length >= 4) break;
+        const parsedRef = pm && pm.refImageDataUrl ? splitDataUrl(pm.refImageDataUrl) : null;
+        if (parsedRef) {
+          attachedProductRefs.push({
+            name: String(pm.name || 'Catalog Product'),
+            dimensionsCm: String(pm.dimensionsCm || ''),
+            positionNoteEn: String(pm.positionNoteEn || ''),
+            materialSpecEn: String(pm.materialSpecEn || ''),
+            img: parsedRef,
+          });
+        }
+      }
+
+      const trimmedUserPrompt = String(userPrompt || '').trim();
+      const rs = renderSettings && typeof renderSettings === 'object' ? renderSettings : {};
+
+      const WINDOW_VIEW_PROMPTS = {
+        auto: 'Keep natural bright exterior daylight matching the room lighting and window architecture.',
+        paris_balcony:
+          'Through the tall dark-framed floor-to-ceiling windows/doors, render a sunlit Parisian Haussmann limestone apartment view with sleek matte-grey balcony railings, classical mansard roofs, and lush green courtyard trees in subtle realistic architectural depth-of-field.',
+        bosphorus:
+          'Through the windows, render a crisp sunny Istanbul Bosphorus panorama with shimmering deep-blue sea water, distant European/Anatolian hillside villas, and clear Mediterranean sky.',
+        garden:
+          'Through the windows, render a serene private Mediterranean villa garden with lush olive trees, manicured greenery, warm sunlight filtering through leaves, and soft natural sky.',
+        city_night:
+          'Through the windows, render a refined twilight/night metropolitan skyline with soft distant bokeh city lights and subtle glass reflections.',
+        sheer_studio:
+          'Drape translucent matte off-white Belgian linen sheer curtains across the windows diffusing bright velvety architectural daylight across the room.',
+      };
+
+      const LENS_PROMPTS = {
+        '24mm': '24mm tilt-shift architectural photography lens, crisp vertical lines, wide editorial room composition, f/8 sharpness.',
+        '35mm': '35mm Architectural Digest editorial full-frame lens, natural perspective, refined depth and intimate luxury feel.',
+        '50mm': '50mm medium-format interior lens, tactile fabric & wood close-up clarity, soft natural depth falloff.',
+      };
+
+      const WALL_PROMPTS = {
+        preserve: 'Preserve the exact wall colors, paneling, and finishes shown in IMAGE 1, upgrading them to authentic tactile architectural surfaces.',
+        lime_plaster: 'Render the walls in handcrafted warm sand-ivory Roman clay / limewash plaster with subtle artisanal matte mineral tonal variation catching grazing window light.',
+        french_boiserie: 'Add refined classic Parisian recessed wall moldings (boiserie) painted in warm satin chalk-ivory plaster, seamlessly respecting existing windows and doors.',
+        microcement_stone: 'Upgrade the walls to architectural matte travertine-tone microcement with subtle natural mineral texture and sharp recessed shadow-gap skirting.',
+      };
+
+      const FLOOR_PROMPTS = {
+        preserve: 'Preserve the exact flooring layout and wood/stone pattern visible in IMAGE 1, upgrading it with authentic wood grain, satin sheen, micro-bevels, and realistic window light reflection.',
+        chevron_walnut: 'Render the floor in rich French chevron American walnut hardwood parquet with natural plank tonal variation, satin oiled finish, and warm oblique window light reflections.',
+        natural_oak: 'Render the floor in wide-plank brushed natural European white oak hardwood with ultra-matte natural oil finish and authentic wood grain.',
+        travertine_marble: 'Render the floor in honed warm Roman travertine / Calacatta stone slabs with subtle natural veining, fine hairline grout joints, and soft diffused sheen.',
+      };
+
+      const DECOR_PROMPTS = {
+        minimal: 'STRICT MINIMALISM: Keep ONLY the placed furniture and architecture from IMAGE 1 — do NOT add extra furniture, rugs, or clutter unless explicitly requested in the USER PROMPT.',
+        balanced: 'BALANCED EDITORIAL LUXURY: Preserve every placed catalog piece exactly; refine realistic floor shadows, subtle baseboards, crisp window frames, and only add restrained styling details explicitly aligned with the scene or USER PROMPT.',
+        editorial: 'ARCHITECTURAL DIGEST STYLING: Preserve every placed catalog piece at its exact position and scale, and enrich the room with tasteful luxury architectural styling (curated neutral silk-wool area rug if floor is empty, sculptural travertine/marble accent styling, refined sheer drapery, subtle coffee-table books/ceramics) harmoniously matching the USER PROMPT.',
+      };
+
+      // Build ordered visual manifest for Gemini multimodal parts
+      const imageManifestLines = [
+        '- IMAGE 1 (LIVE 3D ROOM LAYOUT & CAMERA LOCK): Defines the exact camera perspective, room dimensions, wall/window/door architecture, flooring geometry, and exact 3D placement & scale of every piece of furniture.',
+      ];
+      let nextImgIdx = 2;
+      if (refImg) {
+        imageManifestLines.push(
+          `- IMAGE ${nextImgIdx} (INSPIRATION / PINTEREST STYLE REFERENCE): Client's reference interior showing target styling, wall/ceiling detail, lighting mood, and decorative finishes.`
+        );
+        nextImgIdx += 1;
+      }
+      for (const pref of attachedProductRefs) {
+        pref.imgIndex = nextImgIdx;
+        imageManifestLines.push(
+          `- IMAGE ${nextImgIdx} (CATALOG STUDIO REFERENCE — "${pref.name}"): Official V-Ray studio reference photo of the exact product placed at [${pref.positionNoteEn || 'room'}]. Replicate its EXACT fabric/velvet weave, pleating, cane weave, wood rim, fur pillows, gold/brass/chrome hardware, and color palette 1:1 on that furniture piece in IMAGE 1.`
+        );
+        nextImgIdx += 1;
+      }
+
+      const productMemoryLines = memoriesArr.map((pm, idx) => {
+        const matchedRef = attachedProductRefs.find((r) => r.name === String(pm.name || ''));
+        const refTag = matchedRef ? ` [MATCH EXACTLY WITH IMAGE ${matchedRef.imgIndex}]` : '';
+        return `${idx + 1}. ${pm.name || 'Furniture'} (${pm.dimensionsCm || '1:1'}) @ ${pm.positionNoteEn || 'placed position'}${refTag}: ${pm.materialSpecEn || ''}`;
+      });
+
+      const sceneDirectives = [
+        `Lighting & Atmosphere: ${styleNote || 'Natural bright architectural daylight with physically accurate V-Ray global illumination and crisp soft contact shadows.'}`,
+        `Window Exterior View: ${WINDOW_VIEW_PROMPTS[rs.windowView] || WINDOW_VIEW_PROMPTS.auto}`,
+        `Camera Lens & Optics: ${LENS_PROMPTS[rs.cameraLens] || LENS_PROMPTS['24mm']}`,
+        `Wall Finish Upgrade: ${WALL_PROMPTS[rs.wallFinish] || WALL_PROMPTS.preserve}`,
+        `Floor Finish Upgrade: ${FLOOR_PROMPTS[rs.floorFinish] || FLOOR_PROMPTS.preserve}`,
+        `Styling & Decor Density: ${DECOR_PROMPTS[rs.decorDensity] || DECOR_PROMPTS.minimal}`,
+      ].join('\n');
+
+      const promptSections = [
+        'You are a world-class Architectural Visualization Director rendering in Autodesk 3ds Max + V-Ray 6 / Corona Renderer for Architectural Digest.',
+        '',
+        'VISUAL INPUTS ATTACHED:',
+        ...imageManifestLines,
+        '',
+        'CORE MISSION:',
+        'Transform IMAGE 1 into ONE breathtaking, indistinguishable-from-real-life architectural photograph (100% V-Ray / Corona physical lighting, global illumination, realistic micro-textures, velvet falloff grazing sheen, crisp ambient occlusion contact shadows under every leg/plinth, zero CGI/plastic look).',
+      ];
+
+      if (trimmedUserPrompt) {
+        promptSections.push(
+          '',
+          '=== 1. USER DIRECT PROMPT (HIGHEST PRIORITY — OBEY AND APPLY VISIBLY 100%) ===',
+          `The user wrote this exact instruction (Turkish/English — understand fully and execute every single request faithfully in the final rendered image):`,
+          `"${trimmedUserPrompt}"`,
+          '- Every change requested in the user prompt (lighting mood, window view, added coffee table / rug / curtains / chandelier / plants / wall moldings / color or material changes / atmosphere) MUST be clearly and tastefully executed.',
+          '- Unless the user prompt explicitly asks to remove or replace a specific piece of furniture, KEEP every placed catalog furniture item from IMAGE 1 in its exact location and proportions.'
+        );
+      }
+
+      if (productMemoryLines.length > 0) {
+        promptSections.push(
+          '',
+          '=== 2. CATALOG PRODUCT VISUAL & MATERIAL MEMORY (1:1 ACCURACY REQUIRED) ===',
+          'Every product below is currently placed in IMAGE 1. Render each piece with museum-grade V-Ray realism matching its exact material spec and attached studio reference photo:',
+          ...productMemoryLines
+        );
+      }
+
+      promptSections.push(
+        '',
+        '=== 3. ARCHITECTURAL SCENE & RENDER SETTINGS ===',
+        sceneDirectives,
+        '',
+        '=== 4. ROOM CONTEXT & STRICT QUALITY LOCK ===',
+        `Room context: ${roomSummary || 'Interior architectural room shown in IMAGE 1.'}`,
+        '- CAMERA & GEOMETRY LOCK: Strictly lock IMAGE 1 camera angle, perspective, room walls, ceiling height, window/door openings, and placed furniture coordinates.',
+        '- ZERO UI, ZERO TEXT, ZERO WATERMARKS, ZERO SPLIT-SCREEN LINES, ZERO PEOPLE — output ONLY one clean full-bleed photorealistic interior photograph.'
+      );
+
+      const parts = [{ text: promptSections.join('\n') }, { inlineData: { mimeType: snap.mimeType, data: snap.data } }];
+      if (refImg) {
+        parts.push({ inlineData: { mimeType: refImg.mimeType, data: refImg.data } });
+      }
+      for (const pref of attachedProductRefs) {
+        parts.push({ inlineData: { mimeType: pref.img.mimeType, data: pref.img.data } });
+      }
+
+      // Always prioritize flagship high-fidelity multimodal Gemini image models when product refs, Pinterest ref, or custom prompt are used!
+      const useFlagshipOrder = Boolean(refImg || attachedProductRefs.length > 0 || trimmedUserPrompt);
+      const renderModels = useFlagshipOrder
         ? [
             'gemini-3.1-flash-image',
             'gemini-3-pro-image',
@@ -1190,38 +1340,6 @@ CRITICAL RULES:
             'gemini-2.5-flash-image',
           ]
         : IMAGE_MODELS;
-
-      const parts = refImg
-        ? [
-            {
-              text: `You are a master V-Ray / Corona architectural visualization artist. You are given TWO images:
-- IMAGE 1 (3D STUDIO LAYOUT): Our live 3D room viewport defining the EXACT camera viewpoint, room dimensions, wall/window geometry, and furniture placement coordinates.
-- IMAGE 2 (PINTEREST REFERENCE PHOTO): The client's EXACT target interior design showing the true designer furniture silhouettes, upholstery/tufting, sculpted chairs/sofas/beds, lighting fixtures/chandeliers, wall moldings/wood-slats/marble veining, fireplace burner & flame, artwork, rug weave, and color palette.
-
-TASK — Produce ONE ultra-photorealistic Architectural Digest V-Ray photograph matching the EXACT camera perspective and room layout of IMAGE 1, while FAITHFULLY TRANSFERRING EVERY DESIGN DETAIL, FURNITURE SILHOUETTE, MATERIAL, CHANDELIER/LAMP FORM, WALL PANEL/MOLDING, AND COLOR PALETTE FROM IMAGE 2 onto every corresponding element in IMAGE 1!
-
-CRITICAL RULES:
-- CAMERA & LAYOUT LOCK: Strictly keep IMAGE 1's camera angle, room walls, floor, ceiling, and the position/scale of every object (so the client sees the EXACT Pinterest design adapted cleanly inside THEIR 3D room!).
-- EXACT DESIGN TRANSFER FROM IMAGE 2: Replace the simplified boxy 3D placeholders in IMAGE 1 with the EXACT real-world designer forms seen in IMAGE 2 — curved chair backs, tufted bouclé/velvet upholstery, sculptural wire/globe chandeliers, organic wavy/arched mirrors, fluted headboards, recessed linear fireplace flames, realistic framed art, and authentic travertine/walnut/oak textures!
-- ZERO UI, ZERO TEXT LABELS, ZERO WATERMARKS, ZERO SPLIT LINES — output 100% pure full-bleed architectural photography with physically accurate V-Ray global illumination, soft window daylight bounce, warm cove LED glow, and crisp contact shadows.
-Room context: ${roomSummary}
-Lighting & atmosphere direction: ${styleNote || 'Doğal gün ışığı, referans fotoğrafın birebir mobilya tasarımı ve sıcak mimari atmosferi.'}`,
-            },
-            { inlineData: { mimeType: snap.mimeType, data: snap.data } },
-            { inlineData: { mimeType: refImg.mimeType, data: refImg.data } },
-          ]
-        : [
-            {
-              text: `Convert this 3D architectural viewport screenshot into an ultra-photorealistic V-Ray / Corona interior architectural photograph (Architectural Digest quality).
-STRICT GEOMETRY & COMPOSITION PRESERVATION RULES:
-- Keep EVERY wall, partial wall panel (wood slats, concrete slab, marble, boiserie), window shape/count, door, column, ceiling beam, recessed curtain cove, hidden warm LED strip, sunlight beam direction, and EVERY furniture & decor item in the EXACT same position, color, and proportions.
-- NEVER add extra unrequested furniture, people, watermarks, text labels, or UI bars — output 100% pure full-bleed architectural photography.
-- Upgrade ONLY realism and light physics: physically accurate global illumination, soft window daylight bounce, crisp natural wood parquet grain, realistic bouclé/velvet/linen fabric weave, authentic stone/concrete patina, natural sheer curtain translucency, warm cove LED glow, realistic glass reflections, 24mm tilt-shift architectural camera lens.
-Room context: ${roomSummary}
-Lighting & styling direction: ${styleNote || 'Doğal gün ışığı, sıcak mimari atmosfer, foto-gerçekçi malzeme kalitesi.'}`,
-            },
-            { inlineData: { mimeType: snap.mimeType, data: snap.data } },
-          ];
 
       const { model, json } = await callGeminiWithFallback(
         apiKey,
@@ -1243,7 +1361,9 @@ Lighting & styling direction: ${styleNote || 'Doğal gün ışığı, sıcak mim
       return res.status(200).json({
         ok: true,
         model,
-        usedReferenceTransfer: Boolean(refImg),
+        usedReferenceTransfer: Boolean(refImg || attachedProductRefs.length > 0),
+        productMemoryCount: memoriesArr.length,
+        attachedProductRefCount: attachedProductRefs.length,
         renderImageDataUrl,
       });
     }

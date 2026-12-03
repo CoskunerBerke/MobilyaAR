@@ -246,6 +246,7 @@ export const ArchitecturalStudioPage: React.FC = () => {
   const [renderModalOpen, setRenderModalOpen] = useState<boolean>(false);
   const [renderLaunchOpts, setRenderLaunchOpts] = useState<RenderStudioLaunchOpts | null>(null);
   const [renderHistory, setRenderHistory] = useState<StudioRenderItem[]>([]);
+  const [quickGeminiPrompt, setQuickGeminiPrompt] = useState<string>('');
   const [liveFullRender, setLiveFullRender] = useState<boolean>(() => {
     try {
       const saved = window.localStorage.getItem('mekanar_live_full_render');
@@ -4223,10 +4224,10 @@ export const ArchitecturalStudioPage: React.FC = () => {
                 openRenderStudio({ roomId: 'current', angle: 'current', autoStart: false });
               }}
               className="px-3 py-1.5 bg-stone-950 hover:bg-stone-800 text-white text-[11px] font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition"
-              title="Mevcut açıdan veya tüm odalardan V-Ray Fotogerçekçi Render Al"
+              title="Gemini API Promptlu & Ürün Hafızalı V-Ray Render Stüdyosunu Aç"
             >
               <Camera className="w-3.5 h-3.5" />
-              <span>V-Ray Render{renderHistory.length > 0 ? ` (${renderHistory.length})` : ''}</span>
+              <span>Gemini V-Ray{renderHistory.length > 0 ? ` (${renderHistory.length})` : ''}</span>
             </button>
 
             <div className="relative">
@@ -4841,6 +4842,35 @@ export const ArchitecturalStudioPage: React.FC = () => {
                     Tüm Ev ({totalRoomCount})
                   </button>
                 )}
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const p = quickGeminiPrompt.trim();
+                    openRenderStudio({
+                      roomId: 'current',
+                      angle: 'current',
+                      initialPrompt: p || undefined,
+                      autoStart: Boolean(p),
+                      defaultView: 'render',
+                    });
+                  }}
+                  className="hidden xl:flex items-center border border-stone-300 focus-within:border-stone-950 bg-[#faf9f6] shrink-0 transition"
+                >
+                  <input
+                    type="text"
+                    value={quickGeminiPrompt}
+                    onChange={(e) => setQuickGeminiPrompt(e.target.value)}
+                    placeholder="Gemini prompt yaz (örn: Paris balkon, mermer sehpa ekle)..."
+                    className="w-64 px-2 py-1 bg-transparent text-[10px] text-stone-950 placeholder:text-stone-400 focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    className="px-2 py-1 bg-stone-950 hover:bg-stone-800 text-white text-[10px] font-bold whitespace-nowrap shrink-0 transition"
+                    title="Yazdığınız promptu Gemini V-Ray Render ile hemen uygula"
+                  >
+                    Gemini Render
+                  </button>
+                </form>
                 <button
                   type="button"
                   onClick={() => {
@@ -5543,10 +5573,11 @@ export const ArchitecturalStudioPage: React.FC = () => {
         onDeleteClient={handleDeleteClient}
       />
 
-      {/* Photoreal V-Ray Render Studio Modal (Per-Room, Multi-Room Batch, Per-Photo, Before/After Slider) */}
+      {/* Photoreal V-Ray Render Studio Modal (Gemini Prompt, Full Catalog Product Memory, Per-Room, Multi-Room Batch, Before/After Slider) */}
       <RenderStudioModal
         open={renderModalOpen}
         project={project}
+        catalogProducts={catalog}
         launchOpts={renderLaunchOpts}
         history={renderHistory}
         onAddRender={(item) => setRenderHistory((prev) => [item, ...prev])}

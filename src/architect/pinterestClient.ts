@@ -375,6 +375,7 @@ export function sampleDominantHexFromDataUrl(dataUrl: string): Promise<string> {
 }
 
 const GEMINI_KEY_STORAGE = 'mekanar_arch_gemini_key_v1';
+const REMOTE_API_FALLBACK_ORIGIN = 'https://mobilya-ar.vercel.app';
 const GEMINI_DIRECT_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 const DIRECT_VISION_MODELS = [
   'gemini-3.8-flash',
@@ -387,13 +388,36 @@ const DIRECT_VISION_MODELS = [
   'gemini-4-neon',
 ];
 const DIRECT_IMAGE_MODELS = [
-  'gemini-nano-banana-2.1',
-  'gemini-3.1-flash-lite-image',
   'gemini-3.1-flash-image',
-  'gemini-3.1-flash-image-preview',
   'gemini-3-pro-image',
+  'gemini-3.1-flash-lite-image',
+  'gemini-3.1-flash-image-preview',
+  'gemini-nano-banana-2.1',
   'gemini-2.5-flash-image',
 ];
+
+export type RenderWindowViewMode = 'auto' | 'paris_balcony' | 'bosphorus' | 'garden' | 'city_night' | 'sheer_studio';
+export type RenderCameraLensMode = '24mm' | '35mm' | '50mm';
+export type RenderWallFinishMode = 'preserve' | 'lime_plaster' | 'french_boiserie' | 'microcement_stone';
+export type RenderFloorFinishMode = 'preserve' | 'chevron_walnut' | 'natural_oak' | 'travertine_marble';
+export type RenderDecorDensityMode = 'minimal' | 'balanced' | 'editorial';
+
+export interface PhotorealRenderSettings {
+  windowView: RenderWindowViewMode;
+  cameraLens: RenderCameraLensMode;
+  wallFinish: RenderWallFinishMode;
+  floorFinish: RenderFloorFinishMode;
+  decorDensity: RenderDecorDensityMode;
+  useProductMemory: boolean;
+}
+
+export interface PhotorealProductMemoryPayload {
+  name: string;
+  dimensionsCm: string;
+  positionNoteEn: string;
+  materialSpecEn: string;
+  refImageDataUrl?: string;
+}
 
 export function getSavedGeminiKey(): string {
   try {
@@ -414,10 +438,10 @@ export function saveGeminiKey(key: string) {
 }
 
 export async function fetchPinterestConfig(): Promise<PinterestServerConfig> {
-  const tryFetch = async (): Promise<PinterestServerConfig | null> => {
-    const r = await fetch('/api/pinterest3d?action=config', { cache: 'no-store' });
+  const tryFetch = async (baseUrl = ''): Promise<PinterestServerConfig | null> => {
+    const r = await fetch(`${baseUrl}/api/pinterest3d?action=config`, { cache: 'no-store' });
     if (r.ok) {
-      const d = await r.json();
+      const d = await r.json().catch(() => null);
       if (d && d.ok) {
         return {
           geminiConfigured: Boolean(d.geminiConfigured),
@@ -433,15 +457,20 @@ export async function fetchPinterestConfig(): Promise<PinterestServerConfig> {
     return null;
   };
   try {
-    const first = await tryFetch();
+    const first = await tryFetch('');
     if (first) return first;
+    // On local Vite dev/preview where /api/* returns 404, verify live Vercel backend config
+    if (typeof window !== 'undefined' && /^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname)) {
+      const remote = await tryFetch(REMOTE_API_FALLBACK_ORIGIN);
+      if (remote) return remote;
+    }
     await new Promise((res) => setTimeout(res, 650));
-    const second = await tryFetch();
+    const second = await tryFetch('');
     if (second) return second;
   } catch {
     try {
       await new Promise((res) => setTimeout(res, 650));
-      const retry = await tryFetch();
+      const retry = await tryFetch('');
       if (retry) return retry;
     } catch {
       /* fall through to server-optimistic default so transient hiccups never lock users out */
@@ -840,26 +869,105 @@ export async function isolatePinterestObject(params: {
   throw new Error(errJson?.error || `İzolasyon hatası (HTTP ${resp.status})`);
 }
 
+const WINDOW_VIEW_SPEC_MAP: Record<RenderWindowViewMode, string> = {
+  auto: 'Natural exterior daylight matching the room lighting.',
+  paris_balcony:
+    'Sunlit Parisian Haussmann limestone buildings, sleek dark matte balcony railing, mansard roofs, and green courtyard trees clearly visible outside the tall windows.',
+  bosphorus:
+    'Sunny Istanbul Bosphorus sea view with shimmering blue water and distant hillside villas visible outside the windows.',
+  garden:
+    'Serene lush Mediterranean garden with sunlit olive trees and soft greenery outside the windows.',
+  city_night:
+    'Refined twilight/night metropolitan skyline with soft bokeh lights visible outside the windows.',
+  sheer_studio:
+    'Translucent matte off-white Belgian linen sheer curtains softening bright daylight across the windows.',
+};
+
+const WALL_FINISH_SPEC_MAP: Record<RenderWallFinishMode, string> = {
+  preserve: '',
+  lime_plaster: 'Walls finished in warm sand-ivory handcrafted Roman limewash plaster with subtle matte mineral depth.',
+  french_boiserie: 'Refined Parisian recessed wall moldings (boiserie) in satin warm chalk-ivory plaster.',
+  microcement_stone: 'Architectural matte travertine-tone microcement walls with crisp shadow-gap baseboards.',
+};
+
+const FLOOR_FINISH_SPEC_MAP: Record<RenderFloorFinishMode, string> = {
+  preserve: '',
+  chevron_walnut: 'Rich satin-oiled French chevron American walnut hardwood parquet catching oblique sunlight.',
+  natural_oak: 'Wide-plank ultra-matte natural European white oak hardwood flooring.',
+  travertine_marble: 'Honed warm Roman travertine natural stone floor slabs with soft veining.',
+};
+
+const DECOR_DENSITY_SPEC_MAP: Record<RenderDecorDensityMode, string> = {
+  minimal: 'Keep strictly the placed furniture without adding unrequested clutter.',
+  balanced: 'Preserve placed catalog furniture cleanly with realistic floor shadows and refined architectural finishing.',
+  editorial: 'Preserve every placed catalog piece at its exact position and enrich with tasteful Architectural Digest luxury styling (curated neutral rug/decor harmonious with the prompt).',
+};
+
 export async function generatePhotorealRender(params: {
   snapshotDataUrl: string;
   referencePhotoDataUrl?: string;
   styleNote: string;
   roomSummary: string;
+  userPrompt?: string;
+  renderSettings?: PhotorealRenderSettings;
+  productMemories?: PhotorealProductMemoryPayload[];
   geminiKey?: string;
-}): Promise<{ renderImageDataUrl: string; model: string; usedReferenceTransfer?: boolean }> {
+}): Promise<{
+  renderImageDataUrl: string;
+  model: string;
+  usedReferenceTransfer?: boolean;
+  productMemoryCount?: number;
+}> {
   const key = (params.geminiKey || getSavedGeminiKey()).trim();
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (key) headers['x-gemini-key'] = key;
 
-  const resp = await fetch('/api/pinterest3d?action=photorealRender', {
+  const trimmedPrompt = (params.userPrompt || '').trim();
+  const rs = params.renderSettings;
+  const memories = Array.isArray(params.productMemories) ? params.productMemories : [];
+
+  // Build rich backward-compatible styleNote & roomSummary so even older deployed backends execute
+  // 100% of the user prompt, scene settings, and exact product material memory!
+  const styleParts: string[] = [params.styleNote];
+  if (rs) {
+    if (rs.windowView && rs.windowView !== 'auto') styleParts.push(`Window View: ${WINDOW_VIEW_SPEC_MAP[rs.windowView]}`);
+    if (rs.cameraLens) styleParts.push(`Camera Lens: ${rs.cameraLens} Architectural Digest tilt-shift photography.`);
+    if (rs.wallFinish && rs.wallFinish !== 'preserve') styleParts.push(`Wall Finish: ${WALL_FINISH_SPEC_MAP[rs.wallFinish]}`);
+    if (rs.floorFinish && rs.floorFinish !== 'preserve') styleParts.push(`Floor Finish: ${FLOOR_FINISH_SPEC_MAP[rs.floorFinish]}`);
+    if (rs.decorDensity) styleParts.push(`Styling Density: ${DECOR_DENSITY_SPEC_MAP[rs.decorDensity]}`);
+  }
+  if (trimmedPrompt) {
+    styleParts.push(
+      `HIGHEST-PRIORITY USER PROMPT (MUST OBEY AND VISIBLY APPLY 100%): "${trimmedPrompt}". Execute every requested lighting, view, styling, material, or decor detail from this prompt faithfully while keeping placed catalog furniture accurate.`
+    );
+  }
+  const mergedStyleNote = styleParts.filter(Boolean).join(' | ');
+
+  const memorySpecLines = memories
+    .slice(0, 12)
+    .map(
+      (m, idx) =>
+        `Product ${idx + 1}: ${m.name} (${m.dimensionsCm}, ${m.positionNoteEn}) — ${m.materialSpecEn}`
+    )
+    .join(' ; ');
+  const mergedRoomSummary = memorySpecLines
+    ? `${params.roomSummary} || CATALOG PRODUCT MATERIAL MEMORY (RENDER EACH ITEM 1:1 FAITHFULLY): ${memorySpecLines}`
+    : params.roomSummary;
+
+  const requestBody = {
+    snapshotDataUrl: params.snapshotDataUrl,
+    referencePhotoDataUrl: params.referencePhotoDataUrl || '',
+    styleNote: mergedStyleNote,
+    roomSummary: mergedRoomSummary,
+    userPrompt: trimmedPrompt,
+    renderSettings: rs || {},
+    productMemories: memories,
+  };
+
+  let resp = await fetch('/api/pinterest3d?action=photorealRender', {
     method: 'POST',
     headers,
-    body: JSON.stringify({
-      snapshotDataUrl: params.snapshotDataUrl,
-      referencePhotoDataUrl: params.referencePhotoDataUrl || '',
-      styleNote: params.styleNote,
-      roomSummary: params.roomSummary,
-    }),
+    body: JSON.stringify(requestBody),
   });
 
   if (resp.ok) {
@@ -869,22 +977,58 @@ export async function generatePhotorealRender(params: {
       renderImageDataUrl: data.renderImageDataUrl,
       model: data.model || 'gemini-3.1-flash-image',
       usedReferenceTransfer: Boolean(data.usedReferenceTransfer),
+      productMemoryCount: typeof data.productMemoryCount === 'number' ? data.productMemoryCount : memories.length,
     };
   }
 
+  // Local Vite dev/preview fallback when /api/pinterest3d returns 404:
+  // 1) If user saved a personal Gemini key, call Gemini directly with FULL multimodal product reference transfer!
   if (resp.status === 404 && key) {
     const snap = splitDataUrl(params.snapshotDataUrl);
     const refImg = params.referencePhotoDataUrl ? splitDataUrl(params.referencePhotoDataUrl) : null;
     if (!snap) throw new Error('Sahne görüntüsü alınamadı');
-    const parts: any[] = [
-      {
-        text: refImg
-          ? `Turn Image 1 (3D room layout & camera angle) into an ultra-photorealistic V-Ray interior architectural photograph while faithfully transferring the EXACT furniture silhouettes, lighting fixtures, upholstery, wall panels, artwork, and materials from Image 2 (Pinterest reference). Keep Image 1's exact room layout & camera angle. Context: ${params.roomSummary}. Note: ${params.styleNote}`
-          : `Turn this 3D architectural viewport screenshot into an ultra-photorealistic V-Ray interior architectural photograph. Preserve EVERY wall, window, door, column, beam, curtain cove, LED glow, sun direction, and furniture position strictly. Context: ${params.roomSummary}. Note: ${params.styleNote}`,
-      },
-      { inlineData: { mimeType: snap.mimeType, data: snap.data } },
+
+    const attachedRefs = memories
+      .filter((m) => Boolean(m.refImageDataUrl))
+      .slice(0, 4)
+      .map((m) => ({ ...m, parsed: splitDataUrl(m.refImageDataUrl!) }))
+      .filter((m) => Boolean(m.parsed));
+
+    const manifest = [
+      '- IMAGE 1: Live 3D architectural viewport locking exact camera angle, room geometry, and furniture coordinates.',
     ];
+    let idx = 2;
+    if (refImg) {
+      manifest.push(`- IMAGE ${idx}: Client Pinterest/room style reference photo.`);
+      idx += 1;
+    }
+    for (const r of attachedRefs) {
+      manifest.push(
+        `- IMAGE ${idx}: Official V-Ray studio reference photo for "${r.name}" (${r.positionNoteEn}). Replicate its exact upholstery, pleats, cane weave, wood rim, fur pillows, and metallic hardware 1:1.`
+      );
+      idx += 1;
+    }
+
+    const directPrompt = [
+      'You are an Architectural Digest V-Ray 6 / Corona visualization director.',
+      'ATTACHED IMAGES:',
+      ...manifest,
+      trimmedPrompt
+        ? `\nUSER PROMPT (HIGHEST PRIORITY — APPLY 100% VISIBLY): "${trimmedPrompt}"`
+        : '',
+      `\nSCENE & MATERIAL CONTEXT:\n${mergedRoomSummary}`,
+      `\nLIGHTING & RENDER SETTINGS:\n${mergedStyleNote}`,
+      '\nOutput ONLY one pure full-bleed ultra-photorealistic V-Ray architectural photograph (zero UI, zero text, zero watermark, exact camera lock from IMAGE 1).',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const parts: any[] = [{ text: directPrompt }, { inlineData: { mimeType: snap.mimeType, data: snap.data } }];
     if (refImg) parts.push({ inlineData: { mimeType: refImg.mimeType, data: refImg.data } });
+    for (const r of attachedRefs) {
+      if (r.parsed) parts.push({ inlineData: { mimeType: r.parsed.mimeType, data: r.parsed.data } });
+    }
+
     const { model, json } = await callDirectGemini(
       key,
       DIRECT_IMAGE_MODELS,
@@ -900,11 +1044,35 @@ export async function generatePhotorealRender(params: {
         return {
           renderImageDataUrl: `data:${inl.mimeType || 'image/png'};base64,${inl.data}`,
           model,
-          usedReferenceTransfer: Boolean(refImg),
+          usedReferenceTransfer: Boolean(refImg || attachedRefs.length > 0),
+          productMemoryCount: memories.length,
         };
       }
     }
     throw new Error('Render görseli üretilemedi');
+  }
+
+  // 2) On local Vite dev/preview without personal key, route seamlessly to live Vercel Gemini endpoint (CORS enabled)
+  if (
+    resp.status === 404 &&
+    typeof window !== 'undefined' &&
+    /^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname)
+  ) {
+    resp = await fetch(`${REMOTE_API_FALLBACK_ORIGIN}/api/pinterest3d?action=photorealRender`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(requestBody),
+    });
+    if (resp.ok) {
+      const data = await resp.json();
+      if (!data.ok || !data.renderImageDataUrl) throw new Error(data.error || 'Render başarısız');
+      return {
+        renderImageDataUrl: data.renderImageDataUrl,
+        model: data.model || 'gemini-3.1-flash-image',
+        usedReferenceTransfer: Boolean(data.usedReferenceTransfer || memories.some((m) => m.refImageDataUrl)),
+        productMemoryCount: memories.length,
+      };
+    }
   }
 
   const errJson = await resp.json().catch(() => null);
