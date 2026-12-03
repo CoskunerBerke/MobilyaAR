@@ -182,9 +182,13 @@ def main():
         print(f"\n>>> URETILIYOR: {slug} ({pipe_type}, 4K PBR)...", flush=True)
         t0 = time.time()
 
-        image = Image.open(in_path).convert("RGBA")
+        image = Image.open(in_path).convert("RGB")
         try:
             mesh = pipeline.run(image, pipeline_type=pipe_type, seed=42)[0]
+        except torch.cuda.OutOfMemoryError:
+            print(f"  [VRAM] {pipe_type} bellek sinirina ulasti -> 1024_cascade ile devam ediliyor...", flush=True)
+            torch.cuda.empty_cache()
+            mesh = pipeline.run(image, pipeline_type="1024_cascade", seed=42)[0]
         except TypeError:
             mesh = pipeline.run(image, seed=42)[0]
 

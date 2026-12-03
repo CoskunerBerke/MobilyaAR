@@ -23,6 +23,12 @@ fi
 
 export HF_HOME="/workspace/hf_cache"
 export MAX_JOBS="$(nproc)"
+if [ -d /usr/local/cuda ]; then
+  export CUDA_HOME="/usr/local/cuda"
+fi
+# Sadece mevcut GPU mimarisi icin derle (A40=8.6 -> 3x daha hizli derleme!)
+export TORCH_CUDA_ARCH_LIST="$(python3 -c 'import torch; c=torch.cuda.get_device_capability(); print(f"{c[0]}.{c[1]}")' 2>/dev/null || echo '8.6')"
+echo "[GPU] TORCH_CUDA_ARCH_LIST=$TORCH_CUDA_ARCH_LIST | MAX_JOBS=$MAX_JOBS"
 mkdir -p "$HF_HOME" /workspace/trellis2_inputs /workspace/trellis2_out
 
 echo "[0/4] HuggingFace erisim onayi kontrol ediliyor (Meta DINOv3 + RMBG-2.0)..."
@@ -62,15 +68,24 @@ echo "[3/4] TRELLIS.2-4B + O-Voxel + CuMesh + FlexGEMM + FlashAttn kuruluyor (~4
 if [ ! -f /workspace/.trellis2_installed ]; then
   pip install -q wheel packaging ninja setuptools
   chmod +x setup.sh
-  # Temel bagimliliklar (pillow-simd hataya duserse normal Pillow ile devam et)
+  # Temel bagimliliklar
   pip install -q imageio imageio-ffmpeg tqdm easydict opencv-python-headless trimesh transformers tensorboard pandas lpips zstandard kornia timm
   pip install -q git+https://github.com/EasternJournalist/utils3d.git@9a4eb15e4021b67b12c460c7057d642626897ec8
-  pip install -q flash-attn==2.7.3 --no-build-isolation || pip install -q flash-attn --no-build-isolation
+  # flash-attn zaten kuruluysa veya hazir binary wheel varsa kullan; yoksa 15 dk derleme beklemeden PyTorch 2.8 yerel SDPA kullan!
+  if ! python3 -c "import flash_attn" >/dev/null 2>&1; then
+    pip install -q --only-binary=:all: flash-attn || true
+  fi
   ./setup.sh --nvdiffrast --nvdiffrec --cumesh --o-voxel --flexgemm
   touch /workspace/.trellis2_installed
 else
   echo "  -> TRELLIS.2 kurulumu zaten hazir, dogrudan uretime geciliyor!"
 fi
 
-echo "[4/4] 3 Luks Salon Mobilyasi TRELLIS.2-4B (1536^3 · 4K PBR) ile uretiliyor..."
+if ! python3 -c "import flash_attn" >/dev/null 2>&1; then
+  export ATTN_BACKEND="sdpa"
+  export SPARSE_ATTN_BACKEND="sdpa"
+  echo "[ATTENTION] PyTorch yerel Flash-SDPA motoru aktif (ATTN_BACKEND=sdpa)"
+fi
+
+echo "[4/4] 3 Luks Salon Mobilyasi TRELLIS.2-4B (1536^3 / 1024^3 · 4K PBR) ile uretiliyor..."
 PYTHONPATH="/workspace/TRELLIS.2:${PYTHONPATH:-}" python3 /workspace/generate_trellis2_salon.py
