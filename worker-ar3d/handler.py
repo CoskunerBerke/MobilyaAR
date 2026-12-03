@@ -9,6 +9,7 @@ MekanAR — RunPod Serverless 1:1 3B Mobilya Üretim Worker'ı (Hunyuan3D-2.1 Fu
 
 import base64
 import gc
+import hashlib
 import io
 import json
 import os
@@ -248,9 +249,12 @@ def _resize_pil(im: Image.Image, max_side: int) -> Image.Image:
     )
 
 
-def _encode_jpg(im: Image.Image, q: int) -> bytes:
+def _encode_jpg(im: Image.Image, q: int, subsampling: int = -1) -> bytes:
     b = io.BytesIO()
-    im.convert("RGB").save(b, format="JPEG", quality=q, optimize=True)
+    kwargs = {"format": "JPEG", "quality": q, "optimize": True}
+    if subsampling >= 0:
+        kwargs["subsampling"] = subsampling
+    im.convert("RGB").save(b, **kwargs)
     return b.getvalue()
 
 
@@ -418,8 +422,8 @@ def _build_pbr_glb_from_obj(
     images = []
     textures = []
 
-    def push_tex(pil_img: Image.Image, name: str, q: int) -> int:
-        jb = _encode_jpg(pil_img, q)
+    def push_tex(pil_img: Image.Image, name: str, q: int, subsampling: int = -1) -> int:
+        jb = _encode_jpg(pil_img, q, subsampling=subsampling)
         bv_i = push_bv(jb)
         im_i = len(images)
         images.append({"name": name, "mimeType": "image/jpeg", "bufferView": bv_i})
@@ -427,9 +431,10 @@ def _build_pbr_glb_from_obj(
         textures.append({"sampler": 0, "source": im_i})
         return t_i
 
+    sub444 = 0 if tex_max_side >= 3072 else -1
     albedo_pil = _resize_pil(Image.open(albedo_path).convert("RGB"), tex_max_side)
     tw_px, th_px = albedo_pil.size
-    albedo_tex = push_tex(albedo_pil, "pbr_albedo", jpg_q)
+    albedo_tex = push_tex(albedo_pil, "pbr_albedo", jpg_q, subsampling=sub444)
 
     # Gerçek Hunyuan3D-2.1 Roughness & Metallic + mobilya dielektrik kalibrasyonu
     # (Ahşap/lake parlaklığını korur, kadife kumaşta sahte metalikliği sıfırlar!)
@@ -458,7 +463,7 @@ def _build_pbr_glb_from_obj(
         metal_u8 = np.zeros((th_px, tw_px), dtype=np.uint8)
 
     orm_pil = Image.fromarray(np.stack([ao_u8, rough_u8, metal_u8], axis=-1), mode="RGB")
-    orm_tex = push_tex(orm_pil, "pbr_orm", max(86, jpg_q - 2))
+    orm_tex = push_tex(orm_pil, "pbr_orm", max(86, jpg_q - 1), subsampling=sub444)
 
     if os.path.exists(normal_path):
         norm_pil = Image.open(normal_path).convert("RGB").resize((tw_px, th_px), Image.Resampling.LANCZOS)
@@ -475,7 +480,7 @@ def _build_pbr_glb_from_obj(
             axis=-1,
         )
         norm_pil = Image.fromarray(norm_arr, mode="RGB")
-    norm_tex = push_tex(norm_pil, "pbr_normal", max(88, jpg_q - 1))
+    norm_tex = push_tex(norm_pil, "pbr_normal", max(88, jpg_q - 1), subsampling=sub444)
 
     has_real_metal = bool(metal_u8.max() > 30)
     k_label = max(1, tw_px // 1024)
@@ -551,24 +556,41 @@ def handler(job):
         if "front" not in imgs_dict:
             return {"ok": False, "error": "En az 1 önden ('front') ürün fotoğrafı gereklidir."}
 
+        # Opsiyonel gelişmiş ayarlar: doğrudan input alanlarından veya geriye uyumlu images.right ("MEKANAR_OPTS:{...}") üzerinden
+        extra_opts: Dict = {}
+        raw_right = imgs_dict.get("right", "")
+        if isinstance(raw_right, str) and raw_right.startswith("MEKANAR_OPTS:"):
+            try:
+                parsed_opts = json.loads(raw_right[len("MEKANAR_OPTS:"):])
+                if isinstance(parsed_opts, dict):
+                    extra_opts = parsed_opts
+            except Exception as exc:
+                print(f"[ar3d-21] MEKANAR_OPTS parse uyarı: {exc}", flush=True)
+            imgs_dict.pop("right", None)
+
         width_cm = inp.get("width_cm")
         depth_cm = inp.get("depth_cm")
         height_cm = inp.get("height_cm")
         product_id = inp.get("product_id")
         r2_put_url = inp.get("r2_put_url")
         r2_public_url = inp.get("r2_public_url")
-        quality = str(inp.get("quality") or "studio").strip().lower()
-        is_ultra = quality in ("ultra", "ultra4k", "4k", "max")
+        part_put_urls = extra_opts.get("part_put_urls") or inp.get("part_put_urls") or []
+        quality = str(extra_opts.get("quality") or inp.get("quality") or "studio").strip().lower()
+        is_ultra = (
+            quality in ("ultra", "ultra4k", "4k", "max")
+            or "ultra4k" in str(product_id or "").lower()
+        )
 
-        req_faces = int(inp.get("target_faces") or (100000 if is_ultra else 40000))
+        req_faces = int(extra_opts.get("target_faces") or inp.get("target_faces") or (120000 if is_ultra else 40000))
         req_faces = max(20000, min(200000, req_faces))
-        req_octree = int(inp.get("octree") or (512 if is_ultra else 384))
+        req_octree = int(extra_opts.get("octree") or inp.get("octree") or (512 if is_ultra else 384))
         req_octree = max(256, min(512, req_octree))
-        req_views = int(inp.get("num_views") or (8 if is_ultra else 6))
+        req_views = int(extra_opts.get("num_views") or inp.get("num_views") or (8 if is_ultra else 6))
         req_views = max(4, min(9, req_views))
-        req_tex = int(inp.get("texture_size") or (4096 if is_ultra else 2048))
+        req_tex = int(extra_opts.get("texture_size") or inp.get("texture_size") or (4096 if is_ultra else 2048))
         req_tex = 4096 if req_tex >= 3072 else 2048
-        req_seed = int(inp.get("seed")) if inp.get("seed") is not None else 42
+        raw_seed = extra_opts.get("seed") if "seed" in extra_opts else inp.get("seed")
+        req_seed = int(raw_seed) if raw_seed is not None else 42
 
         rembg = _ensure_rembg()
         img_max = 1536 if is_ultra else 1024
@@ -677,7 +699,7 @@ def handler(job):
                     depth_cm=depth_cm,
                     height_cm=height_cm,
                     tex_max_side=req_tex,
-                    jpg_q=95 if is_ultra else 92,
+                    jpg_q=96 if is_ultra else 92,
                 )
                 put_res = requests.put(
                     r2_put_url,
@@ -688,13 +710,39 @@ def handler(job):
                 if not put_res.ok:
                     raise RuntimeError(f"R2 doğrudan yükleme başarısız ({put_res.status_code}): {put_res.text[:200]}")
 
+                # Büyük 4K .GLB için isteğe bağlı 3.5 MB parçalı R2 yükleme (Vercel 4.5 MB sınırından bağımsız!)
+                uploaded_parts = 0
+                glb_sha12 = hashlib.sha256(final_glb).hexdigest()[:12]
+                if isinstance(part_put_urls, list) and len(part_put_urls) > 0:
+                    chunk_sz = 3_500_000
+                    chunks = [final_glb[i : i + chunk_sz] for i in range(0, len(final_glb), chunk_sz)]
+                    if len(chunks) <= len(part_put_urls):
+                        for ci, ch in enumerate(chunks):
+                            pr = requests.put(
+                                part_put_urls[ci],
+                                data=ch,
+                                headers={"Content-Type": "application/octet-stream"},
+                                timeout=120,
+                            )
+                            if not pr.ok:
+                                raise RuntimeError(f"R2 parça {ci} yükleme hatası ({pr.status_code})")
+                        uploaded_parts = len(chunks)
+                    else:
+                        print(f"[ar3d-21] Uyarı: {len(chunks)} parça gerekli, yalnızca {len(part_put_urls)} URL verildi.", flush=True)
+
                 total_sec = round(time.time() - t_start, 2)
                 gpu_name = torch.cuda.get_device_name(0) if torch.cuda.is_available() else "cpu"
                 print(
                     f"[ar3d-21] R2 DIRECT OK ({quality}): octree={used_octree} faces={f_cnt} views={used_views} "
                     f"paint_res={used_paint_res} shape={shape_sec}s paint={paint_sec}s total={total_sec}s "
-                    f"tex={tex_wh[0]}x{tex_wh[1]} size={len(final_glb)/1024:.0f}KB dims={w_cm}x{d_cm}x{h_cm}cm gpu={gpu_name}",
+                    f"tex={tex_wh[0]}x{tex_wh[1]} size={len(final_glb)/1024:.0f}KB parts={uploaded_parts} sha={glb_sha12} "
+                    f"dims={w_cm}x{d_cm}x{h_cm}cm gpu={gpu_name}",
                     flush=True,
+                )
+                model_label = (
+                    f"Hunyuan3D-2.1 Ultra {tex_wh[0]//1024}K PBR ({used_octree}^3, {f_cnt}t, {used_views}v, parts={uploaded_parts}, bytes={len(final_glb)}, sha={glb_sha12})"
+                    if is_ultra
+                    else "Hunyuan3D-2.1 Studio 2K PBR"
                 )
                 return {
                     "ok": True,
@@ -706,6 +754,9 @@ def handler(job):
                     "heightCm": h_cm,
                     "dimensionsCm": f"{w_cm} × {d_cm} × {h_cm} cm",
                     "sizeKB": round(len(final_glb) / 1024.0, 1),
+                    "bytes": len(final_glb),
+                    "parts": uploaded_parts,
+                    "sha12": glb_sha12,
                     "texSize": f"{tex_wh[0]}x{tex_wh[1]}",
                     "octree": used_octree,
                     "vertsCount": v_cnt,
@@ -715,7 +766,7 @@ def handler(job):
                     "shapeSec": shape_sec,
                     "paintSec": paint_sec,
                     "elapsedSec": total_sec,
-                    "model": f"Hunyuan3D-2.1 Ultra {tex_wh[0]//1024}K PBR ({used_octree}^3, {f_cnt//1000}k tris)" if is_ultra else "Hunyuan3D-2.1 Studio 2K PBR",
+                    "model": model_label,
                     "gpu": gpu_name,
                 }
 
