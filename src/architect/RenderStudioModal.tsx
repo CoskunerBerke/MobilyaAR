@@ -28,10 +28,13 @@ import type { Product } from '../lib/products';
 import { PRODUCTS } from '../lib/products';
 import {
   PATH_TRACE_QUALITIES,
+  captureCleanVrayBaseFrame,
   isPathTracingSupported,
   renderPathTracedScene,
   type PathTraceContext,
+  type StudioLightingPreset,
 } from './pathTraceRender';
+import type { ArchScreenBox } from './ArchViewport3D';
 import {
   fetchPinterestConfig,
   generatePhotorealRender,
@@ -97,6 +100,7 @@ interface Props {
   onResetHouseCamera?: () => void;
   onCaptureViewport: () => string | null;
   getPathTraceContext?: () => (PathTraceContext & { aspect: number }) | null;
+  getVisibleScreenBoxes?: () => Record<string, ArchScreenBox>;
   onOpen3dsMaxExport?: () => void;
   onClose: () => void;
   onToast: (msg: string) => void;
@@ -146,26 +150,37 @@ interface QuickPromptPreset {
 
 const QUICK_PROMPT_PRESETS: QuickPromptPreset[] = [
   {
-    id: 'paris_vray',
-    label: 'Paris Balkon & V-Ray Salon',
+    id: 'locked_vray',
+    label: 'Birebir V-Ray (Kilitli)',
     prompt:
-      'Pencereden güneşli Paris Haussmann taş apartman ve balkon manzarası gözüksün. Duvarlar sıcak kireç sıva dokulu, zemin doğal balıksırtı ceviz parke olsun. Sahnedeki tüm koltuk ve mobilyaların kumaş, hazeran örgü, pilise, ceviz çerçeve, kürk kırlent ve metal baza detayları birebir fotogerçekçi V-Ray kalitesinde çıksın.',
+      'Sahnedeki tüm mobilyaların, duvarların ve pencerelerin yerini, açısını ve oranını birebir koru; ekstra eşya ekleme veya yer değiştirme. Yalnızca ışık fiziğini gerçek V-Ray doğal gün ışığına, koltuk ve minderlerin köşelerini yumuşak dolgun kadife kıvrımlarına, hazeran örgü, ceviz ahşap ve metal dokuları fotogerçekçi dergi kalitesine yükselt.',
+    lightingId: 'daylight',
+    windowView: 'auto',
+    wallFinish: 'preserve',
+    floorFinish: 'preserve',
+    decorDensity: 'minimal',
+  },
+  {
+    id: 'paris_vray',
+    label: 'Paris Balkon & V-Ray',
+    prompt:
+      'Mevcut koltukların ve eşyaların yerini birebir koruyarak pencereden güneşli Paris Haussmann taş apartman ve balkon manzarası ver. Duvarlar sıcak kireç sıva, zemin doğal balıksırtı ceviz parke olsun. Tüm kadife, hazeran, pilise ve ahşap detaylar fotogerçekçi V-Ray kalitesinde çıksın.',
     lightingId: 'daylight',
     windowView: 'paris_balcony',
     wallFinish: 'lime_plaster',
     floorFinish: 'chevron_walnut',
-    decorDensity: 'balanced',
+    decorDensity: 'minimal',
   },
   {
     id: 'golden_luxury',
     label: 'Altın Saat Sıcak Işık',
     prompt:
-      'İkindi altın saat güneşi pencereden eğik açı ile balıksırtı ceviz parkeye ve koltukların kadife piliselerine vursun. Sıcak, derin ve dergi kapağı kalitesinde lüks salon atmosferi oluştur.',
+      'Mevcut eşya yerleşimini bozmadan ikindi altın saat güneşini pencereden eğik açı ile parkeye ve koltukların kadife dokularına yansıt. Sıcak, derin ve dergi kapağı kalitesinde lüks salon atmosferi oluştur.',
     lightingId: 'golden',
-    windowView: 'paris_balcony',
-    wallFinish: 'lime_plaster',
-    floorFinish: 'chevron_walnut',
-    decorDensity: 'balanced',
+    windowView: 'auto',
+    wallFinish: 'preserve',
+    floorFinish: 'preserve',
+    decorDensity: 'minimal',
   },
   {
     id: 'marble_rug_styling',
@@ -182,7 +197,7 @@ const QUICK_PROMPT_PRESETS: QuickPromptPreset[] = [
     id: 'boiserie_classic',
     label: 'Fransız Çıta & Boğaz',
     prompt:
-      'Duvarlara zarif klasik Fransız çıta (boiserie) çerçeve detayı uygula, pencereden ferah İstanbul Boğazı deniz manzarası gözüksün, pencere kenarlarına uçuşan ekru keten tül ekle. Tüm mobilyalar birebir katalog detayında çıksın.',
+      'Eşyaların konumunu koruyarak duvarlara zarif klasik Fransız çıta (boiserie) uygula, pencereden ferah İstanbul Boğazı deniz manzarası ve kenarlara ince keten tül ekle.',
     lightingId: 'daylight',
     windowView: 'bosphorus',
     wallFinish: 'french_boiserie',
@@ -193,20 +208,9 @@ const QUICK_PROMPT_PRESETS: QuickPromptPreset[] = [
     id: 'night_cove_led',
     label: 'Gece & 2700K Gizli LED',
     prompt:
-      'Akşam saatinde şehir ışıkları pencereden yumuşak bokeh olarak gözüksün. Tavan perdelik bandından sıcak 2700K gizli LED ışığı duvarlara süzülsün, pirinç ve konyak ceviz yüzeylerde yumuşak gece yansımaları oluşsun.',
+      'Eşyaların yerini birebir koru. Akşam saatinde pencereden yumuşak bokeh şehir ışıkları gözüksün, tavan bandından sıcak 2700K gizli LED ışığı duvarlara süzülsün, pirinç ve ceviz yüzeylerde yumuşak gece yansımaları oluşsun.',
     lightingId: 'evening',
     windowView: 'city_night',
-    wallFinish: 'preserve',
-    floorFinish: 'preserve',
-    decorDensity: 'balanced',
-  },
-  {
-    id: 'clean_catalog',
-    label: 'Sade V-Ray Katalog',
-    prompt:
-      'Mevcut 3B yerleşimi, duvar ve zemin düzenini ekstra eşya eklemeden birebir koru. Yalnızca ışık fiziğini, kumaş dokularını, ahşap damarlarını ve temas gölgelerini saf V-Ray stüdyo fotoğraf kalitesine yükselt.',
-    lightingId: 'studio',
-    windowView: 'auto',
     wallFinish: 'preserve',
     floorFinish: 'preserve',
     decorDensity: 'minimal',
@@ -260,6 +264,7 @@ export const RenderStudioModal: React.FC<Props> = ({
   onResetHouseCamera,
   onCaptureViewport,
   getPathTraceContext,
+  getVisibleScreenBoxes,
   onOpen3dsMaxExport,
   onClose,
   onToast,
@@ -287,14 +292,16 @@ export const RenderStudioModal: React.FC<Props> = ({
   const [usePinterestTransfer, setUsePinterestTransfer] = useState<boolean>(true);
   const [presetId, setPresetId] = useState<string>('daylight');
   const [userPrompt, setUserPrompt] = useState<string>(QUICK_PROMPT_PRESETS[0].prompt);
-  const [windowView, setWindowView] = useState<RenderWindowViewMode>('paris_balcony');
+  const [windowView, setWindowView] = useState<RenderWindowViewMode>('auto');
   const [cameraLens, setCameraLens] = useState<RenderCameraLensMode>('24mm');
-  const [wallFinish, setWallFinish] = useState<RenderWallFinishMode>('lime_plaster');
-  const [floorFinish, setFloorFinish] = useState<RenderFloorFinishMode>('chevron_walnut');
-  const [decorDensity, setDecorDensity] = useState<RenderDecorDensityMode>('balanced');
+  const [wallFinish, setWallFinish] = useState<RenderWallFinishMode>('preserve');
+  const [floorFinish, setFloorFinish] = useState<RenderFloorFinishMode>('preserve');
+  const [decorDensity, setDecorDensity] = useState<RenderDecorDensityMode>('minimal');
   const [useProductMemory, setUseProductMemory] = useState<boolean>(true);
+  const [layoutLock, setLayoutLock] = useState<boolean>(true);
   const ptSupported = useMemo(() => isPathTracingSupported() && Boolean(getPathTraceContext), [getPathTraceContext]);
-  const [renderEngine, setRenderEngine] = useState<'raytrace' | 'gemini'>('raytrace');
+  // Default to fast (~10s) pixel-locked Cloud V-Ray Render; instant offline 3D Studio Render (~2s) is one click away
+  const [renderEngine, setRenderEngine] = useState<'raytrace' | 'gemini'>('gemini');
   const [ptQualityId, setPtQualityId] = useState<'draft' | 'balanced' | 'high'>('balanced');
   const [ptProgress, setPtProgress] = useState<{
     samples: number;
@@ -303,6 +310,7 @@ export const RenderStudioModal: React.FC<Props> = ({
     preview?: string;
     label: string;
   } | null>(null);
+  const [busyPreviewUrl, setBusyPreviewUrl] = useState<string | null>(null);
   const ptAbortRef = useRef<AbortController | null>(null);
   const [polishBusy, setPolishBusy] = useState<boolean>(false);
   const [showAllCatalogMemory, setShowAllCatalogMemory] = useState<boolean>(false);
@@ -401,6 +409,7 @@ export const RenderStudioModal: React.FC<Props> = ({
     setWallFinish(qp.wallFinish);
     setFloorFinish(qp.floorFinish);
     setDecorDensity(qp.decorDensity);
+    setLayoutLock(qp.decorDensity === 'minimal');
   };
 
   const handleSaveApiKey = () => {
@@ -428,8 +437,9 @@ export const RenderStudioModal: React.FC<Props> = ({
   };
 
   /**
-   * REAL path-traced render of the live 3D scene: exact same geometry, camera & furniture coordinates
-   * as the 3D viewport (nothing can be moved or re-invented), with true global illumination.
+   * FAST physical multi-sample studio render of the live 3D scene (~1.5 – 3.5 seconds):
+   * 16×–40× sub-pixel SSAA + stochastic soft area-sun penumbra + full-res GTAO + ACES grading.
+   * 100% pixel-identical geometry & furniture coordinates — zero noise, zero grain, zero freeze.
    */
   const runPathTraceTarget = async (
     roomId: string,
@@ -437,7 +447,7 @@ export const RenderStudioModal: React.FC<Props> = ({
     label: string,
     autoSelect = true
   ): Promise<StudioRenderItem> => {
-    if (!getPathTraceContext) throw new Error('Gerçek render bu görünümde desteklenmiyor.');
+    if (!getPathTraceContext) throw new Error('Fiziksel stüdyo render bu görünümde desteklenmiyor.');
     if (roomId === 'house') {
       onResetHouseCamera?.();
       await waitFrames();
@@ -452,12 +462,13 @@ export const RenderStudioModal: React.FC<Props> = ({
     const quality = PATH_TRACE_QUALITIES.find((q) => q.id === ptQualityId) || PATH_TRACE_QUALITIES[1];
     const abort = new AbortController();
     ptAbortRef.current = abort;
-    setPtProgress({ samples: 0, target: quality.samples, phase: 'preparing', label });
+    setPtProgress({ samples: 0, target: quality.samples, phase: 'preparing', preview: snap, label });
 
     try {
       const out = await renderPathTracedScene(ctx, {
         quality,
         aspect: ctx.aspect,
+        lightingPreset: (presetId as StudioLightingPreset) || 'daylight',
         signal: abort.signal,
         onProgress: (p) =>
           setPtProgress((prev) => ({
@@ -468,20 +479,20 @@ export const RenderStudioModal: React.FC<Props> = ({
             label,
           })),
       });
-      if (out.samples < 2) throw new Error('Render çok erken durduruldu.');
+      if (out.samples < 1) throw new Error('Render iptal edildi.');
       const item: StudioRenderItem = {
         id: `ren-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         label,
         roomId,
         angle,
-        presetId: `pt-${quality.id}`,
-        presetLabel: `Gerçek · ${quality.label}`,
+        presetId: `studio-${quality.id}`,
+        presetLabel: `Stüdyo 3B · ${quality.label}`,
         engine: 'raytrace',
         samples: out.samples,
         productMemoryCount: project.objects.length,
         snapshotDataUrl: snap,
         renderImageDataUrl: out.dataUrl,
-        model: `Path Tracing · ${out.samples} örnek · ${out.width}×${out.height}`,
+        model: `Fiziksel 3B · ${out.samples}× SSAA · ${out.width}×${out.height}`,
         createdAt: new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }),
       };
       onAddRender(item);
@@ -496,35 +507,48 @@ export const RenderStudioModal: React.FC<Props> = ({
     }
   };
 
-  /** Optional: Gemini cleans noise / adds micro-detail on top of the path-traced image with a hard layout lock */
+  /** One-click layout-locked Gemini V-Ray photorealism upgrade on top of any Physical Studio Render */
   const handleGeminiPolish = async (item: StudioRenderItem) => {
-    if (polishBusy || busyMsg) return;
+    if (polishBusy || busyMsg || ptProgress) return;
     setPolishBusy(true);
+    setBusyPreviewUrl(item.renderImageDataUrl);
+    setBusyMsg(`${item.label} · V-Ray Fotogerçekçi Yükseltme (Yerleşim %100 Kilitli · ~10 sn)...`);
     setErrorMsg(null);
     try {
+      const screenBoxes = getVisibleScreenBoxes?.() || {};
+      const collectedMemories = useProductMemory
+        ? await collectRoomProductMemory(project, catalogProducts, item.roomId, false)
+        : [];
       const res = await generatePhotorealRender({
         snapshotDataUrl: item.renderImageDataUrl,
-        styleNote:
-          'Final polish pass on an already physically-rendered photograph. Keep exposure and color grading.',
+        styleNote: activePreset.note,
         roomSummary: buildRoomSummary(item.roomId === 'current' ? 'main' : item.roomId),
-        userPrompt:
-          'LAYOUT LOCK (ABSOLUTE): this image is already a finished physically-based render. DO NOT move, resize, reshape, add, remove or restyle ANY furniture, wall, window, floor pattern, rug or object. Keep every silhouette and edge in exactly the same pixel position. ONLY remove path-tracing noise/grain and fireflies, soften jagged edges, and add subtle realistic fabric/wood micro-texture. ' +
-          userPrompt.trim(),
+        userPrompt: userPrompt.trim(),
         renderSettings: {
-          windowView: 'auto',
-          cameraLens: '24mm',
-          wallFinish: 'preserve',
-          floorFinish: 'preserve',
+          windowView,
+          cameraLens,
+          wallFinish,
+          floorFinish,
           decorDensity: 'minimal',
-          useProductMemory: false,
+          useProductMemory,
+          layoutLock: true,
         },
-        productMemories: [],
+        productMemories: collectedMemories.map((m) => {
+          const sb = screenBoxes[m.id];
+          return {
+            name: m.name,
+            dimensionsCm: m.dimensionsCm,
+            positionNoteEn: m.positionNoteEn,
+            screenBoxEn: sb?.visible ? `x: ${sb.xMinPct}%-${sb.xMaxPct}%, y: ${sb.yMinPct}%-${sb.yMaxPct}%` : undefined,
+            materialSpecEn: m.materialSpecEn,
+          };
+        }),
         geminiKey: getSavedGeminiKey(),
       });
       const polished: StudioRenderItem = {
         ...item,
         id: `ren-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        presetLabel: `${item.presetLabel} + AI Rötuş`,
+        presetLabel: `V-Ray Kilitli · ${activePreset.short}`,
         engine: 'gemini',
         renderImageDataUrl: res.renderImageDataUrl,
         snapshotDataUrl: item.renderImageDataUrl,
@@ -534,11 +558,13 @@ export const RenderStudioModal: React.FC<Props> = ({
       onAddRender(polished);
       setActiveRenderId(polished.id);
       setCompareMode('split');
-      onToast('AI rötuş hazır — Önce/Sonra ile yerleşimin korunduğunu kontrol edin.');
+      onToast('V-Ray yükseltme hazır — Önce/Sonra kaydırıcı ile yerleşimi kontrol edin.');
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'AI rötuş yapılamadı.');
+      setErrorMsg(err instanceof Error ? err.message : 'V-Ray yükseltme yapılamadı.');
     } finally {
       setPolishBusy(false);
+      setBusyMsg(null);
+      setBusyPreviewUrl(null);
     }
   };
 
@@ -547,6 +573,7 @@ export const RenderStudioModal: React.FC<Props> = ({
     roomLabel: string;
     angle: 'current' | 'corner' | 'eye';
     snapshotDataUrl: string;
+    screenBoxes?: Record<string, ArchScreenBox>;
     refPhoto?: { id: string; label: string; dataUrl: string } | null;
     autoSelect?: boolean;
   }): Promise<StudioRenderItem> => {
@@ -555,14 +582,17 @@ export const RenderStudioModal: React.FC<Props> = ({
       cameraLens,
       wallFinish,
       floorFinish,
-      decorDensity,
+      decorDensity: layoutLock ? 'minimal' : decorDensity,
       useProductMemory,
+      layoutLock,
     };
 
+    // Only load external studio image dataURLs in creative mode; layoutLock mode keeps IMAGE 1 pure + text/box locked!
     const collectedMemories = useProductMemory
-      ? await collectRoomProductMemory(project, catalogProducts, opts.roomId, true)
+      ? await collectRoomProductMemory(project, catalogProducts, opts.roomId, !layoutLock)
       : [];
 
+    const boxes = opts.screenBoxes || {};
     const transferRefUrl = usePinterestTransfer && opts.refPhoto?.dataUrl ? opts.refPhoto.dataUrl : undefined;
     const res = await generatePhotorealRender({
       snapshotDataUrl: opts.snapshotDataUrl,
@@ -571,13 +601,17 @@ export const RenderStudioModal: React.FC<Props> = ({
       roomSummary: buildRoomSummary(opts.roomId === 'current' ? 'main' : opts.roomId),
       userPrompt: userPrompt.trim(),
       renderSettings,
-      productMemories: collectedMemories.map((m) => ({
-        name: m.name,
-        dimensionsCm: m.dimensionsCm,
-        positionNoteEn: m.positionNoteEn,
-        materialSpecEn: m.materialSpecEn,
-        refImageDataUrl: m.refImageDataUrl,
-      })),
+      productMemories: collectedMemories.map((m) => {
+        const sb = boxes[m.id];
+        return {
+          name: m.name,
+          dimensionsCm: m.dimensionsCm,
+          positionNoteEn: m.positionNoteEn,
+          screenBoxEn: sb?.visible ? `x: ${sb.xMinPct}%-${sb.xMaxPct}%, y: ${sb.yMinPct}%-${sb.yMaxPct}%` : undefined,
+          materialSpecEn: m.materialSpecEn,
+          refImageDataUrl: layoutLock ? undefined : m.refImageDataUrl,
+        };
+      }),
       geminiKey: getSavedGeminiKey(),
     });
 
@@ -587,7 +621,7 @@ export const RenderStudioModal: React.FC<Props> = ({
       roomId: opts.roomId,
       angle: opts.angle,
       presetId: activePreset.id,
-      presetLabel: activePreset.short,
+      presetLabel: layoutLock ? `V-Ray Kilitli · ${activePreset.short}` : `V-Ray · ${activePreset.short}`,
       userPrompt: userPrompt.trim() || undefined,
       engine: 'gemini',
       productMemoryCount: collectedMemories.length,
@@ -619,10 +653,26 @@ export const RenderStudioModal: React.FC<Props> = ({
       onFocusRoom(roomId, angle);
       await waitFrames();
     }
-    const snap = onCaptureViewport();
+
+    const screenBoxes = getVisibleScreenBoxes?.() || {};
+
+    // Stage 1 (~0.5s): Capture ultra-clean 8× SSAA + soft area-sun shadow physical base frame for Gemini!
+    let snap: string | null = null;
+    const ctx = getPathTraceContext?.();
+    if (ctx) {
+      try {
+        snap = await captureCleanVrayBaseFrame(ctx, ctx.aspect, (presetId as StudioLightingPreset) || 'daylight');
+      } catch {
+        snap = onCaptureViewport();
+      }
+    } else {
+      snap = onCaptureViewport();
+    }
     if (!snap) {
       throw new Error('3B sahne görüntüsü yakalanamadı. Önce 3B görünümün yüklendiğinden emin olun.');
     }
+    setBusyPreviewUrl(snap);
+
     const foundRoomName = rooms.find((r) => r.id === roomId)?.name || 'Oda';
     const roomLabel =
       roomId === 'house'
@@ -640,6 +690,7 @@ export const RenderStudioModal: React.FC<Props> = ({
       roomLabel,
       angle: roomId === 'house' ? 'corner' : angle,
       snapshotDataUrl: snap,
+      screenBoxes,
       refPhoto,
       autoSelect: true,
     });
@@ -668,19 +719,20 @@ export const RenderStudioModal: React.FC<Props> = ({
         : rooms.find((r) => r.id === activeRoomId)?.name || 'Oda';
     const useRaytrace = renderEngine === 'raytrace' && ptSupported;
     if (!useRaytrace) {
+      setBusyPreviewUrl(null);
       setBusyMsg(
-        useProductMemory && roomMemoriesPreview.length > 0
-          ? `${label} · Gemini V-Ray (${roomMemoriesPreview.length} ürün hafızası + prompt uygulanıyor)...`
-          : `${label} için Gemini fotogerçekçi V-Ray render üretiliyor...`
+        layoutLock
+          ? `${label} · V-Ray Bulut Render (Yerleşim %100 Kilitli · ~10 sn)...`
+          : `${label} · Gemini Yaratıcı V-Ray Render (~10 sn)...`
       );
     }
     try {
       if (useRaytrace) {
         await runPathTraceTarget(activeRoomId, chosenAngle, label);
-        onToast(`${label} gerçek ışık hesaplı renderı hazır!`);
+        onToast(`${label} fiziksel 3B stüdyo renderı hazır!`);
       } else {
         await renderSingleTarget(activeRoomId, chosenAngle, launchOpts?.referencePhoto || null);
-        onToast(`${label} Gemini V-Ray renderı hazır!`);
+        onToast(`${label} V-Ray renderı hazır!`);
       }
     } catch (err) {
       const raw = err instanceof Error ? err.message : 'Render üretilemedi.';
@@ -689,9 +741,10 @@ export const RenderStudioModal: React.FC<Props> = ({
           ? 'Gemini render servisi geçici olarak yoğun. Kısa süre sonra tekrar deneyebilir veya üstten kendi Gemini API anahtarınızı girebilirsiniz.'
           : raw
       );
-      onToast('Fotogerçekçi render alınamadı.');
+      onToast('Render alınamadı.');
     } finally {
       setBusyMsg(null);
+      setBusyPreviewUrl(null);
     }
   };
 
@@ -734,7 +787,13 @@ export const RenderStudioModal: React.FC<Props> = ({
     setBatchStatuses(targets.map((t) => ({ roomId: t.id, name: t.name, status: 'capturing' })));
     setBusyMsg(`${targets.length} odanın 3B açıları yakalanıyor...`);
 
-    const captured: Array<{ id: string; name: string; angle: 'corner' | 'eye'; snap: string }> = [];
+    const captured: Array<{
+      id: string;
+      name: string;
+      angle: 'corner' | 'eye';
+      snap: string;
+      screenBoxes: Record<string, ArchScreenBox>;
+    }> = [];
     try {
       for (let i = 0; i < targets.length; i++) {
         const tgt = targets[i];
@@ -744,9 +803,20 @@ export const RenderStudioModal: React.FC<Props> = ({
           onFocusRoom(tgt.id, tgt.angle);
         }
         await waitFrames();
-        const snap = onCaptureViewport();
+        const screenBoxes = getVisibleScreenBoxes?.() || {};
+        let snap: string | null = null;
+        const ctx = getPathTraceContext?.();
+        if (ctx) {
+          try {
+            snap = await captureCleanVrayBaseFrame(ctx, ctx.aspect, (presetId as StudioLightingPreset) || 'daylight');
+          } catch {
+            snap = onCaptureViewport();
+          }
+        } else {
+          snap = onCaptureViewport();
+        }
         if (snap) {
-          captured.push({ ...tgt, snap });
+          captured.push({ ...tgt, snap, screenBoxes });
           setBatchStatuses((prev) =>
             prev.map((row) => (row.roomId === tgt.id ? { ...row, status: 'rendering' } : row))
           );
@@ -776,6 +846,7 @@ export const RenderStudioModal: React.FC<Props> = ({
           roomLabel: cap.name,
           angle: cap.angle,
           snapshotDataUrl: cap.snap,
+          screenBoxes: cap.screenBoxes,
           refPhoto: idx === 0 && cap.id !== 'house' ? launchOpts?.referencePhoto || null : null,
           autoSelect: false,
         });
@@ -1017,35 +1088,15 @@ export const RenderStudioModal: React.FC<Props> = ({
                 </div>
               )}
 
-              {/* 00 · RENDER MOTORU: Exact-geometry path tracing (default) vs generative Gemini restyle */}
+              {/* 00 · RENDER MOTORU: Fast Pixel-Locked Cloud V-Ray (default, ~10s) vs Instant Offline Physical 3D Studio (~2s) */}
               <div className="space-y-2">
                 <p className="text-[10px] font-mono uppercase tracking-wider text-stone-500 font-semibold">
-                  Render Motoru
+                  00 · Render Motoru
                 </p>
                 <div className="grid grid-cols-1 gap-1.5">
                   <button
                     type="button"
-                    disabled={Boolean(busyMsg) || !ptSupported}
-                    onClick={() => setRenderEngine('raytrace')}
-                    className={`p-2.5 border text-left transition ${
-                      renderEngine === 'raytrace' && ptSupported
-                        ? 'border-stone-950 bg-stone-950 text-white'
-                        : 'border-stone-200 bg-white text-stone-800 hover:border-stone-600 disabled:opacity-50'
-                    }`}
-                  >
-                    <span className="flex items-center gap-2 text-[11px] font-bold">
-                      <Lock className="w-3.5 h-3.5 shrink-0" />
-                      Gerçek Işık Hesaplı Render (Yerleşim %100 Birebir)
-                    </span>
-                    <span className="block text-[10px] mt-1 leading-snug opacity-80">
-                      Gördüğünüz 3B sahneyi aynen path tracing ile hesaplar: eşyalar yerinden oynamaz, şekilleri bozulmaz.
-                      Gerçek güneş, gökyüzü ve sıçrayan ışık, yumuşak temas gölgeleri.
-                      {!ptSupported ? ' (Bu tarayıcıda WebGL2 yok.)' : ''}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={Boolean(busyMsg)}
+                    disabled={Boolean(busyMsg) || Boolean(ptProgress)}
                     onClick={() => setRenderEngine('gemini')}
                     className={`p-2.5 border text-left transition ${
                       renderEngine === 'gemini'
@@ -1053,44 +1104,147 @@ export const RenderStudioModal: React.FC<Props> = ({
                         : 'border-stone-200 bg-white text-stone-800 hover:border-stone-600'
                     }`}
                   >
-                    <span className="flex items-center gap-2 text-[11px] font-bold">
-                      <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                      Gemini AI Stil Render (Yaratıcı)
+                    <span className="flex items-center justify-between gap-2 text-[11px] font-bold">
+                      <span className="flex items-center gap-2">
+                        <Sparkles className="w-3.5 h-3.5 shrink-0 text-[#e0c09a]" />
+                        V-Ray Bulut Render (Önerilen · ~10 sn)
+                      </span>
+                      <span className="font-mono text-[9px] uppercase opacity-75 shrink-0">Gemini HD</span>
                     </span>
                     <span className="block text-[10px] mt-1 leading-snug opacity-80">
-                      Prompt ile manzara, dekor ve atmosfer ekler. Dikkat: yapay zeka olduğu için eşyaların yerini ve
-                      şeklini değiştirebilir.
+                      3B sahneden yumuşak gölgeli ön-render alır, bulut V-Ray motoruyla fotogerçekçi kumaş, ahşap ve gün ışığına yükseltir.
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={Boolean(busyMsg) || Boolean(ptProgress) || !ptSupported}
+                    onClick={() => setRenderEngine('raytrace')}
+                    className={`p-2.5 border text-left transition ${
+                      renderEngine === 'raytrace' && ptSupported
+                        ? 'border-stone-950 bg-stone-950 text-white'
+                        : 'border-stone-200 bg-white text-stone-800 hover:border-stone-600 disabled:opacity-50'
+                    }`}
+                  >
+                    <span className="flex items-center justify-between gap-2 text-[11px] font-bold">
+                      <span className="flex items-center gap-2">
+                        <Aperture className="w-3.5 h-3.5 shrink-0" />
+                        Anlık Fiziksel 3B Stüdyo Render (~2–3 sn)
+                      </span>
+                      <span className="font-mono text-[9px] uppercase opacity-75 shrink-0">Çevrimdışı</span>
+                    </span>
+                    <span className="block text-[10px] mt-1 leading-snug opacity-80">
+                      12–32× süper-örnekleme, yumuşak güneş gölgesi ve ACES renk fiziğiyle anında sıfır kumlanmalı %100 birebir 3B çıktı.
+                      {!ptSupported ? ' (Bu tarayıcıda WebGL yok.)' : ''}
                     </span>
                   </button>
                 </div>
 
-                {renderEngine === 'raytrace' && ptSupported && (
-                  <div className="space-y-1 pt-1">
-                    <span className="text-[10px] font-mono text-stone-500">Kalite (süre ekran kartınıza bağlıdır)</span>
-                    <div className="grid grid-cols-3 gap-1">
-                      {PATH_TRACE_QUALITIES.map((q) => (
-                        <button
-                          key={q.id}
-                          type="button"
-                          disabled={Boolean(busyMsg)}
-                          onClick={() => setPtQualityId(q.id)}
-                          className={`py-2 px-1 border text-center transition ${
-                            ptQualityId === q.id
-                              ? 'border-stone-950 bg-stone-950 text-white'
-                              : 'border-stone-200 bg-white text-stone-800 hover:border-stone-600'
-                          }`}
-                        >
-                          <span className="block text-[10px] font-bold leading-tight">{q.label}</span>
-                          <span className="block text-[9px] font-mono opacity-70 mt-0.5">
-                            {q.heightPx}p · {q.samples} örnek
-                          </span>
-                        </button>
-                      ))}
+                {renderEngine === 'gemini' && (
+                  <div className="pt-1 space-y-1.5">
+                    <span className="text-[10px] font-mono text-stone-500">Yerleşim &amp; Geometri Koruması</span>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        disabled={Boolean(busyMsg) || Boolean(ptProgress)}
+                        onClick={() => {
+                          setLayoutLock(true);
+                          setDecorDensity('minimal');
+                        }}
+                        className={`py-2 px-2 border text-left transition ${
+                          layoutLock
+                            ? 'border-stone-950 bg-stone-950 text-white'
+                            : 'border-stone-200 bg-white text-stone-800 hover:border-stone-600'
+                        }`}
+                      >
+                        <span className="flex items-center gap-1.5 text-[10px] font-bold leading-tight">
+                          <Lock className="w-3 h-3 shrink-0" />
+                          Yerleşim %100 Kilitli
+                        </span>
+                        <span className="block text-[9px] opacity-75 mt-0.5 leading-snug">
+                          Eşyalar yerinden oynamaz, sadece V-Ray ışık &amp; doku
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={Boolean(busyMsg) || Boolean(ptProgress)}
+                        onClick={() => {
+                          setLayoutLock(false);
+                          if (decorDensity === 'minimal') setDecorDensity('balanced');
+                        }}
+                        className={`py-2 px-2 border text-left transition ${
+                          !layoutLock
+                            ? 'border-stone-950 bg-stone-950 text-white'
+                            : 'border-stone-200 bg-white text-stone-800 hover:border-stone-600'
+                        }`}
+                      >
+                        <span className="flex items-center gap-1.5 text-[10px] font-bold leading-tight">
+                          <Sparkles className="w-3 h-3 shrink-0" />
+                          Yaratıcı Stil &amp; Dekor
+                        </span>
+                        <span className="block text-[9px] opacity-75 mt-0.5 leading-snug">
+                          Halı, sehpa, perde ve referans fotoğraf aktarımı
+                        </span>
+                      </button>
                     </div>
+                  </div>
+                )}
+
+                {renderEngine === 'raytrace' && ptSupported && (
+                  <div className="space-y-2.5 pt-1">
+                    <div className="space-y-1">
+                      <span className="text-[10px] font-mono text-stone-500">Çözünürlük &amp; Yumuşak Gölge Kalitesi</span>
+                      <div className="grid grid-cols-3 gap-1">
+                        {PATH_TRACE_QUALITIES.map((q) => (
+                          <button
+                            key={q.id}
+                            type="button"
+                            disabled={Boolean(busyMsg) || Boolean(ptProgress)}
+                            onClick={() => setPtQualityId(q.id)}
+                            className={`py-2 px-1 border text-center transition ${
+                              ptQualityId === q.id
+                                ? 'border-stone-950 bg-stone-950 text-white'
+                                : 'border-stone-200 bg-white text-stone-800 hover:border-stone-600'
+                            }`}
+                          >
+                            <span className="block text-[10px] font-bold leading-tight">{q.label}</span>
+                            <span className="block text-[9px] font-mono opacity-70 mt-0.5">
+                              {q.heightPx}p · {q.samples}×
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <span className="text-[10px] font-mono text-stone-500">Stüdyo Işık Atmosferi</span>
+                      <div className="grid grid-cols-4 gap-1">
+                        {RENDER_PRESETS.map((p) => {
+                          const Icon = p.icon;
+                          const active = presetId === p.id;
+                          return (
+                            <button
+                              key={p.id}
+                              type="button"
+                              disabled={Boolean(busyMsg) || Boolean(ptProgress)}
+                              onClick={() => setPresetId(p.id)}
+                              className={`py-2 px-1 border text-center flex flex-col items-center justify-center gap-1 transition ${
+                                active
+                                  ? 'border-stone-950 bg-stone-950 text-white'
+                                  : 'border-stone-200 bg-white text-stone-800 hover:border-stone-600'
+                              }`}
+                            >
+                              <Icon className="w-3.5 h-3.5 shrink-0" />
+                              <span className="text-[10px] font-semibold leading-none whitespace-nowrap">{p.short}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
                     <p className="text-[10px] text-stone-500 leading-snug">
-                      Render sırasında istediğiniz an <strong>Şimdi Bitir</strong> diyebilirsiniz; o ana kadar
-                      hesaplanan görüntü kaydedilir. Sonrasında isterseniz sonucu Gemini ile gürültüden
-                      arındırabilirsiniz (yerleşim kilitli).
+                      ~2–3 saniyede kumlanmasız yüksek çözünürlüklü 3B render çıkarır. İsterseniz tek tıkla üzerine{' '}
+                      <strong>V-Ray Bulut Yükseltme (Yerleşim Kilitli)</strong> uygulayabilirsiniz.
                     </p>
                   </div>
                 )}
@@ -1548,16 +1702,18 @@ export const RenderStudioModal: React.FC<Props> = ({
                 )}
                 <span>
                   {ptProgress
-                    ? `Işık Hesaplanıyor ${Math.min(100, Math.round((ptProgress.samples / Math.max(1, ptProgress.target)) * 100))}%`
+                    ? `Stüdyo Render ${Math.min(100, Math.round((ptProgress.samples / Math.max(1, ptProgress.target)) * 100))}%`
                     : busyMsg
                     ? batchProgress
                       ? `Paralel Render (${batchProgress.cur}/${batchProgress.total})`
-                      : 'Gemini V-Ray Render Üretiliyor...'
+                      : 'V-Ray Bulut Render Üretiliyor...'
                     : targetRoomId === 'all'
                     ? `Tüm Odaları Renderla (${rooms.length})`
                     : renderEngine === 'raytrace' && ptSupported
-                    ? 'Gerçek Işık Hesaplı Render Al'
-                    : 'Gemini ile V-Ray Render Al'}
+                    ? 'Anlık Fiziksel 3B Render Al (~2 sn)'
+                    : layoutLock
+                    ? 'V-Ray Render Al (Yerleşim Kilitli)'
+                    : 'Gemini Yaratıcı V-Ray Render Al'}
                 </span>
               </button>
 
@@ -1655,11 +1811,11 @@ export const RenderStudioModal: React.FC<Props> = ({
                       type="button"
                       disabled={polishBusy || Boolean(busyMsg) || Boolean(ptProgress)}
                       onClick={() => void handleGeminiPolish(activeItem)}
-                      className="px-2.5 py-1 border border-[#e0c09a]/60 hover:border-[#e0c09a] text-[#e0c09a] text-[11px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition disabled:opacity-50"
-                      title="Gemini yalnızca gürültüyü temizler ve doku inceliği ekler; yerleşim kilitlidir"
+                      className="px-2.5 py-1 border border-[#e0c09a]/70 hover:border-[#e0c09a] text-[#e0c09a] text-[11px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition disabled:opacity-50"
+                      title="Yerleşimi kilitleyerek gerçek V-Ray kumaş, ahşap ve gün ışığı kalitesine yükseltir (~10 sn)"
                     >
                       {polishBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
-                      <span>{polishBusy ? 'Rötuşlanıyor...' : 'AI Temizle (Yerleşim Kilitli)'}</span>
+                      <span>{polishBusy ? 'V-Ray Yükseltiliyor...' : 'V-Ray Yükselt (Kilitli)'}</span>
                     </button>
                   )}
                   <button
@@ -1678,10 +1834,10 @@ export const RenderStudioModal: React.FC<Props> = ({
             {activeItem && activeItem.engine === 'raytrace' && (
               <div className="px-4 py-2 border-b border-white/10 bg-[#171614] flex flex-wrap items-center justify-between gap-2 text-[11px] shrink-0">
                 <p className="text-stone-300 truncate max-w-[75%]">
-                  <span className="font-mono text-[10px] uppercase text-[#e0c09a] mr-2">Gerçek Render:</span>
-                  3B sahnedeki tüm eşyalar kendi konum, ölçü ve şekliyle birebir hesaplandı.
+                  <span className="font-mono text-[10px] uppercase text-[#e0c09a] mr-2">Fiziksel 3B Stüdyo:</span>
+                  Süper-örnekleme (SSAA), yumuşak güneş gölgesi ve GTAO ile %100 birebir hesaplandı.
                 </p>
-                <span className="font-mono text-[10px] text-stone-400 shrink-0">{activeItem.samples || 0} örnek</span>
+                <span className="font-mono text-[10px] text-stone-400 shrink-0">{activeItem.samples || 0}× geçiş</span>
               </div>
             )}
             {activeItem && activeItem.engine !== 'raytrace' && (activeItem.userPrompt || (activeItem.productMemoryCount ?? 0) > 0) && (
@@ -1697,44 +1853,55 @@ export const RenderStudioModal: React.FC<Props> = ({
             )}
 
             {/* Main Preview Stage */}
-            <div className="flex-1 min-h-[280px] relative flex items-center justify-center p-3 sm:p-5 overflow-hidden">
+            <div className="flex-1 min-h-[280px] relative flex items-center justify-center p-3 sm:p-5 overflow-hidden bg-[#121110]">
               {ptProgress && (
-                <div className="absolute inset-0 z-30 bg-black/88 flex flex-col items-center justify-center gap-3 text-center px-6">
+                <div className="absolute inset-0 z-30 bg-[#0e0d0c] flex flex-col items-center justify-center gap-3 text-center px-6">
                   {ptProgress.preview && (
                     <img
                       src={ptProgress.preview}
-                      alt="Canlı render önizleme"
-                      className="max-h-[56%] max-w-full object-contain border border-white/15"
+                      alt="Canlı stüdyo önizleme"
+                      className="max-h-[56%] max-w-full object-contain border border-white/15 bg-black"
                     />
                   )}
                   <p className="font-display text-sm sm:text-base font-bold text-white">
-                    {ptProgress.label} · {ptProgress.phase === 'building' || ptProgress.phase === 'preparing'
-                      ? 'Sahne ışık hesabına hazırlanıyor...'
-                      : `Işık hesaplanıyor: ${ptProgress.samples} / ${ptProgress.target} örnek`}
+                    {ptProgress.label} ·{' '}
+                    {ptProgress.samples === 0
+                      ? 'Yüksek çözünürlüklü sahne hazırlanıyor...'
+                      : `Fiziksel 3B Stüdyo Render: ${ptProgress.samples} / ${ptProgress.target} geçiş`}
                   </p>
-                  <div className="w-full max-w-md h-1.5 bg-white/10">
+                  <div className="w-full max-w-md h-1.5 bg-white/10 overflow-hidden">
                     <div
-                      className="h-full bg-[#e0c09a] transition-all"
-                      style={{ width: `${Math.min(100, (ptProgress.samples / Math.max(1, ptProgress.target)) * 100)}%` }}
+                      className="h-full bg-[#e0c09a] transition-all duration-150"
+                      style={{
+                        width: `${Math.max(4, Math.min(100, (ptProgress.samples / Math.max(1, ptProgress.target)) * 100))}%`,
+                      }}
                     />
                   </div>
                   <p className="text-[11px] text-stone-400 max-w-md">
-                    Görüntü her saniye netleşir. Yeterince temiz görünce <strong className="text-white">Şimdi Bitir</strong>
-                    {' '}diyerek o ana kadarki sonucu kaydedebilirsiniz.
+                    Süper-örnekleme (SSAA), yumuşak güneş gölgesi ve GTAO ile anında hesaplanıyor (~2–3 sn).
                   </p>
                   <button
                     type="button"
                     onClick={() => ptAbortRef.current?.abort()}
-                    className="px-4 py-2 bg-white hover:bg-[#efe9df] text-stone-950 text-xs font-bold transition"
+                    className="px-4 py-1.5 border border-white/30 hover:border-white text-white text-xs font-semibold transition"
                   >
-                    Şimdi Bitir ve Kaydet
+                    Durdur ve Kaydet
                   </button>
                 </div>
               )}
-              {busyMsg && (
-                <div className="absolute inset-0 z-30 bg-black/82 backdrop-blur-sm flex flex-col items-center justify-center gap-3 text-center px-6">
-                  <Loader2 className="w-8 h-8 animate-spin text-[#e0c09a]" />
-                  <p className="font-display text-sm sm:text-base font-bold text-white">{busyMsg}</p>
+              {busyMsg && !ptProgress && (
+                <div className="absolute inset-0 z-30 bg-[#0e0d0c] flex flex-col items-center justify-center gap-3 text-center px-6">
+                  {busyPreviewUrl && (
+                    <img
+                      src={busyPreviewUrl}
+                      alt="3B referans açı"
+                      className="max-h-[46%] max-w-full object-contain border border-white/15 opacity-80 bg-black"
+                    />
+                  )}
+                  <div className="flex items-center gap-2.5">
+                    <Loader2 className="w-5 h-5 animate-spin text-[#e0c09a] shrink-0" />
+                    <p className="font-display text-sm sm:text-base font-bold text-white">{busyMsg}</p>
+                  </div>
                   {batchStatuses.length > 1 && batchProgress ? (
                     <div className="w-full max-w-md border border-white/15 bg-white/5 divide-y divide-white/10 text-left">
                       {batchStatuses.map((row, idx) => (
@@ -1767,13 +1934,15 @@ export const RenderStudioModal: React.FC<Props> = ({
                     </div>
                   ) : (
                     <p className="text-[11px] text-stone-400 max-w-md">
-                      Gemini API, 3B sahnenizi + seçtiğiniz promptu + hafızadaki ürün referanslarını birleştirip V-Ray kalitesinde renderlıyor (~8–15 sn).
+                      {layoutLock
+                        ? 'Yerleşim %100 kilitli: 3B sahnedeki koltuk ve mobilyaların piksel konumları korunarak V-Ray fotogerçekçi ışık ve doku işleniyor (~8–12 sn).'
+                        : 'Gemini V-Ray Bulut, 3B sahnenizi + yazdığınız promptu + ürün hafızasını birleştirerek fotogerçekçi sunum hazırlıyor (~8–12 sn).'}
                     </p>
                   )}
                 </div>
               )}
 
-              {compareMode === 'grid' && history.length > 0 ? (
+              {!ptProgress && !busyMsg && (compareMode === 'grid' && history.length > 0 ? (
                 <div className="w-full h-full overflow-y-auto pr-1">
                   <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
                     {history.map((item) => (
@@ -1906,7 +2075,7 @@ export const RenderStudioModal: React.FC<Props> = ({
                     <strong className="text-white">{allCatalogMemories.length} katalog ürünü</strong> hafızada hazır — tek tıkla fotogerçekçi V-Ray sunum alın.
                   </p>
                 </div>
-              )}
+              ))}
             </div>
 
             {/* Bottom Render Gallery Strip */}

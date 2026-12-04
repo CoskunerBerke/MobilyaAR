@@ -200,11 +200,22 @@ function getAllRoomRects(p: ArchRoomProject): RoomRect2D[] {
 
 export type ArchCameraMode = 'free' | 'plan' | 'inside';
 
+export interface ArchScreenBox {
+  id: string;
+  xMinPct: number;
+  yMinPct: number;
+  xMaxPct: number;
+  yMaxPct: number;
+  visible: boolean;
+}
+
 export interface ArchViewportHandle {
   captureSnapshot: (hideSelection?: boolean) => string | null;
   getExportContext: () => Scene3dsMaxContext | null;
-  /** Live scene + camera for exact-geometry path-traced rendering (never moves or re-invents furniture) */
+  /** Live scene + renderer + camera for fast GPU multi-sample physical studio rendering */
   getPathTraceContext: () => (PathTraceContext & { aspect: number }) | null;
+  /** Projects every mounted furniture object into exact 2D screen percentage boxes for layout-locked V-Ray rendering */
+  getVisibleScreenBoxes: () => Record<string, ArchScreenBox>;
   resetCamera: (mode?: ArchCameraMode) => void;
   focusWall: (wall: WallId) => void;
   focusRoom: (roomId: string, angle?: 'corner' | 'eye') => void;
@@ -344,6 +355,7 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
     measureModeRef.current = measureMode;
     const readOnlyRef = useRef(readOnly);
     readOnlyRef.current = readOnly;
+    const renderPausedRef = useRef(false);
 
     // Smart alignment snap lines shown while magnetically snapped during drag
     const snapAlignRef = useRef<{ x?: number; z?: number }>({});
@@ -669,23 +681,77 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
           eng.sunOrbGroup,
           eng.sunRayLine,
           eng.haloMesh,
-          eng.skyDome.mesh,
         ];
         if (eng.builtRoom) {
           hideObjects.push(
+            eng.builtRoom.gridHelper,
             eng.builtRoom.compassRingGroup,
             eng.builtRoom.planOverlayGroup,
+            eng.builtRoom.planLabelsGroup,
             eng.builtRoom.room3dLabelsGroup
           );
         }
         const size = eng.renderer.getSize(new THREE.Vector2());
         return {
+          renderer: eng.renderer,
           scene: eng.scene,
           camera: eng.camera,
+          sunLight: eng.sunLight,
+          hemiLight: eng.hemiLight,
+          bounceLight: eng.bounceLight,
+          skyDomeMesh: eng.skyDome.mesh,
           hideObjects,
           rasterOnlyLights: [eng.hemiLight, eng.bounceLight],
           aspect: size.x / Math.max(1, size.y),
+          setRenderPaused: (paused: boolean) => {
+            renderPausedRef.current = paused;
+          },
+          scheduleRender: (dirty?: boolean) => eng.scheduleRender(Boolean(dirty)),
         };
+      },
+      getVisibleScreenBoxes: () => {
+        const eng = engineRef.current;
+        const result: Record<string, ArchScreenBox> = {};
+        if (!eng) return result;
+        eng.camera.updateMatrixWorld(true);
+        const box = new THREE.Box3();
+        const corner = new THREE.Vector3();
+        for (const [id, mounted] of eng.mountedObjects.entries()) {
+          mounted.root.updateMatrixWorld(true);
+          box.setFromObject(mounted.root);
+          if (box.isEmpty()) continue;
+          let xMin = 100;
+          let yMin = 100;
+          let xMax = 0;
+          let yMax = 0;
+          let anyInFront = false;
+          for (let xi = 0; xi < 2; xi++) {
+            for (let yi = 0; yi < 2; yi++) {
+              for (let zi = 0; zi < 2; zi++) {
+                corner.set(
+                  xi ? box.max.x : box.min.x,
+                  yi ? box.max.y : box.min.y,
+                  zi ? box.max.z : box.min.z
+                );
+                corner.project(eng.camera);
+                if (corner.z < 1) anyInFront = true;
+                const sx = (corner.x * 0.5 + 0.5) * 100;
+                const sy = (1 - (corner.y * 0.5 + 0.5)) * 100;
+                if (sx < xMin) xMin = sx;
+                if (sx > xMax) xMax = sx;
+                if (sy < yMin) yMin = sy;
+                if (sy > yMax) yMax = sy;
+              }
+            }
+          }
+          const cXMin = Math.max(0, Math.min(100, Math.round(xMin)));
+          const cYMin = Math.max(0, Math.min(100, Math.round(yMin)));
+          const cXMax = Math.max(0, Math.min(100, Math.round(xMax)));
+          const cYMax = Math.max(0, Math.min(100, Math.round(yMax)));
+          const visible = anyInFront && cXMax - cXMin >= 2 && cYMax - cYMin >= 2;
+          result[id] = { id, xMinPct: cXMin, yMinPct: cYMin, xMaxPct: cXMax, yMaxPct: cYMax, visible };
+        }
+        return result;
       },
       getExportContext: () => {
         const eng = engineRef.current;
@@ -1220,6 +1286,7 @@ export const ArchViewport3D = forwardRef<ArchViewportHandle, Props>(
 
       eng.renderFrame = () => {
         eng.rafScheduled = 0;
+        if (renderPausedRef.current) return;
         const mode = camModeRef.current;
         const p = projectRef.current;
         const br = eng.builtRoom;

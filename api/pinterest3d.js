@@ -24,11 +24,11 @@ const VISION_WAVES = [
 ];
 const VISION_MODELS = VISION_WAVES.flat();
 const IMAGE_MODELS = [
-  'gemini-3.1-flash-lite-image',
   'gemini-3.1-flash-image',
+  'gemini-3.1-flash-lite-image',
+  'gemini-3-pro-image',
   'gemini-3.1-flash-image-preview',
   'gemini-nano-banana-2.1',
-  'gemini-3-pro-image',
   'gemini-2.5-flash-image',
 ];
 
@@ -1186,24 +1186,29 @@ CRITICAL RULES:
       }
       const refImg = referencePhotoDataUrl ? splitDataUrl(referencePhotoDataUrl) : null;
 
-      const memoriesArr = Array.isArray(productMemories) ? productMemories.slice(0, 14) : [];
-      const attachedProductRefs = [];
-      for (const pm of memoriesArr) {
-        if (attachedProductRefs.length >= 4) break;
-        const parsedRef = pm && pm.refImageDataUrl ? splitDataUrl(pm.refImageDataUrl) : null;
-        if (parsedRef) {
-          attachedProductRefs.push({
-            name: String(pm.name || 'Catalog Product'),
-            dimensionsCm: String(pm.dimensionsCm || ''),
-            positionNoteEn: String(pm.positionNoteEn || ''),
-            materialSpecEn: String(pm.materialSpecEn || ''),
-            img: parsedRef,
-          });
-        }
-      }
-
       const trimmedUserPrompt = String(userPrompt || '').trim();
       const rs = renderSettings && typeof renderSettings === 'object' ? renderSettings : {};
+      const layoutLock = rs.layoutLock !== false;
+
+      // When layoutLock is ON, never attach conflicting multi-angle white-background studio photos
+      // (they pull Gemini's camera/pose away from IMAGE 1). Instead rely on IMAGE 1 + exact 2D screen-space specs!
+      const memoriesArr = Array.isArray(productMemories) ? productMemories.slice(0, 14) : [];
+      const attachedProductRefs = [];
+      if (!layoutLock) {
+        for (const pm of memoriesArr) {
+          if (attachedProductRefs.length >= 4) break;
+          const parsedRef = pm && pm.refImageDataUrl ? splitDataUrl(pm.refImageDataUrl) : null;
+          if (parsedRef) {
+            attachedProductRefs.push({
+              name: String(pm.name || 'Catalog Product'),
+              dimensionsCm: String(pm.dimensionsCm || ''),
+              positionNoteEn: String(pm.positionNoteEn || ''),
+              materialSpecEn: String(pm.materialSpecEn || ''),
+              img: parsedRef,
+            });
+          }
+        }
+      }
 
       const WINDOW_VIEW_PROMPTS = {
         auto: 'Keep natural bright exterior daylight matching the room lighting and window architecture.',
@@ -1267,7 +1272,8 @@ CRITICAL RULES:
       const productMemoryLines = memoriesArr.map((pm, idx) => {
         const matchedRef = attachedProductRefs.find((r) => r.name === String(pm.name || ''));
         const refTag = matchedRef ? ` [MATCH EXACTLY WITH IMAGE ${matchedRef.imgIndex}]` : '';
-        return `${idx + 1}. ${pm.name || 'Furniture'} (${pm.dimensionsCm || '1:1'}) @ ${pm.positionNoteEn || 'placed position'}${refTag}: ${pm.materialSpecEn || ''}`;
+        const boxTag = pm.screenBoxEn ? ` [LOCKED IN IMAGE 1 AT ${pm.screenBoxEn}]` : '';
+        return `${idx + 1}. ${pm.name || 'Furniture'} (${pm.dimensionsCm || '1:1'}) @ ${pm.positionNoteEn || 'placed position'}${boxTag}${refTag}: ${pm.materialSpecEn || ''}`;
       });
 
       const sceneDirectives = [
@@ -1286,25 +1292,39 @@ CRITICAL RULES:
         ...imageManifestLines,
         '',
         'CORE MISSION:',
-        'Transform IMAGE 1 into ONE breathtaking, indistinguishable-from-real-life architectural photograph (100% V-Ray / Corona physical lighting, global illumination, realistic micro-textures, velvet falloff grazing sheen, crisp ambient occlusion contact shadows under every leg/plinth, zero CGI/plastic look).',
+        layoutLock
+          ? 'Perform a PIXEL-LOCKED V-Ray 6 architectural relight & photorealistic material upgrade of IMAGE 1. Treat IMAGE 1 as a rigid depth/silhouette buffer: EVERY sofa, armchair, table, rug, wall corner, window frame, and camera angle MUST remain in its EXACT (x, y) pixel position, scale, and orientation so a Before/After split slider shows ZERO furniture movement. Upgrade ONLY physical global illumination, soft daylight & contact shadows, natural organic cushion softness (smooth out any polygonal 3D facets while keeping exact outer silhouettes), and ultra-real PBR fabric/cane/wood/brass micro-textures.'
+          : 'Transform IMAGE 1 into ONE breathtaking, indistinguishable-from-real-life architectural photograph (100% V-Ray / Corona physical lighting, global illumination, realistic micro-textures, velvet falloff grazing sheen, crisp ambient occlusion contact shadows under every leg/plinth, zero CGI/plastic look).',
       ];
+
+      if (layoutLock) {
+        promptSections.push(
+          '',
+          '=== ABSOLUTE PIXEL-EXACT LAYOUT & GEOMETRY LOCK (NON-NEGOTIABLE) ===',
+          '- DO NOT move, shift, rotate, swap, resize, mirror, or remove ANY piece of furniture shown in IMAGE 1.',
+          '- DO NOT change the camera position, tilt, zoom, focal length, or room proportions from IMAGE 1.',
+          '- DO NOT invent extra sofas, extra armchairs, extra tables, extra lamps, or random clutter that are not in IMAGE 1 (unless the user explicitly typed a specific object to add in the prompt below).',
+          '- Keep the exact number of furniture pieces and their exact screen coordinates matching IMAGE 1 1:1.',
+          '- Smooth any rigid/faceted 3D cushion corners into lush, soft, tailored upholstery forms strictly within each item’s existing pixel silhouette.'
+        );
+      }
 
       if (trimmedUserPrompt) {
         promptSections.push(
           '',
-          '=== 1. USER DIRECT PROMPT (HIGHEST PRIORITY — OBEY AND APPLY VISIBLY 100%) ===',
-          `The user wrote this exact instruction (Turkish/English — understand fully and execute every single request faithfully in the final rendered image):`,
+          '=== 1. USER DIRECT PROMPT (HIGHEST PRIORITY — APPLY VISIBLY WITHOUT BREAKING LOCKED FURNITURE) ===',
+          `The user wrote this exact instruction (Turkish/English — understand fully and execute faithfully in the final rendered image):`,
           `"${trimmedUserPrompt}"`,
-          '- Every change requested in the user prompt (lighting mood, window view, added coffee table / rug / curtains / chandelier / plants / wall moldings / color or material changes / atmosphere) MUST be clearly and tastefully executed.',
-          '- Unless the user prompt explicitly asks to remove or replace a specific piece of furniture, KEEP every placed catalog furniture item from IMAGE 1 in its exact location and proportions.'
+          '- Apply every requested lighting mood, window view, wall/floor texture, and material realism cleanly.',
+          '- Unless the user prompt explicitly asks to remove or replace a specific piece of furniture, KEEP every placed catalog furniture item from IMAGE 1 in its EXACT pixel coordinates and orientation.'
         );
       }
 
       if (productMemoryLines.length > 0) {
         promptSections.push(
           '',
-          '=== 2. CATALOG PRODUCT VISUAL & MATERIAL MEMORY (1:1 ACCURACY REQUIRED) ===',
-          'Every product below is currently placed in IMAGE 1. Render each piece with museum-grade V-Ray realism matching its exact material spec and attached studio reference photo:',
+          '=== 2. CATALOG PRODUCT VISUAL & MATERIAL MEMORY (1:1 SURFACE REALISM AT LOCKED COORDINATES) ===',
+          'Every product below is ALREADY placed in IMAGE 1 at its locked coordinates. Upgrade each piece’s upholstery weave, velvet nap sheen, cane weave, wood grain, pillows, and hardware to museum-grade V-Ray realism WITHOUT moving or reshaping its footprint:',
           ...productMemoryLines
         );
       }
@@ -1328,18 +1348,14 @@ CRITICAL RULES:
         parts.push({ inlineData: { mimeType: pref.img.mimeType, data: pref.img.data } });
       }
 
-      // Always prioritize flagship high-fidelity multimodal Gemini image models when product refs, Pinterest ref, or custom prompt are used!
-      const useFlagshipOrder = Boolean(refImg || attachedProductRefs.length > 0 || trimmedUserPrompt);
-      const renderModels = useFlagshipOrder
-        ? [
-            'gemini-3.1-flash-image',
-            'gemini-3-pro-image',
-            'gemini-3.1-flash-lite-image',
-            'gemini-3.1-flash-image-preview',
-            'gemini-nano-banana-2.1',
-            'gemini-2.5-flash-image',
-          ]
-        : IMAGE_MODELS;
+      const renderModels = [
+        'gemini-3.1-flash-image',
+        'gemini-3-pro-image',
+        'gemini-3.1-flash-lite-image',
+        'gemini-3.1-flash-image-preview',
+        'gemini-nano-banana-2.1',
+        'gemini-2.5-flash-image',
+      ];
 
       const { model, json } = await callGeminiWithFallback(
         apiKey,
@@ -1348,6 +1364,7 @@ CRITICAL RULES:
           contents: [{ role: 'user', parts }],
           generationConfig: {
             responseModalities: ['TEXT', 'IMAGE'],
+            ...(layoutLock ? { temperature: 0.25 } : {}),
           },
         },
         'image'

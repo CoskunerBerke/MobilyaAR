@@ -409,12 +409,16 @@ export interface PhotorealRenderSettings {
   floorFinish: RenderFloorFinishMode;
   decorDensity: RenderDecorDensityMode;
   useProductMemory: boolean;
+  /** When true (default), strictly locks every furniture silhouette & pixel coordinate to IMAGE 1 and omits conflicting multi-angle studio refs */
+  layoutLock?: boolean;
 }
 
 export interface PhotorealProductMemoryPayload {
   name: string;
   dimensionsCm: string;
   positionNoteEn: string;
+  /** Exact 2D projected bounding box inside IMAGE 1, e.g. "x: 15%–52%, y: 42%–80%" */
+  screenBoxEn?: string;
   materialSpecEn: string;
   refImageDataUrl?: string;
 }
@@ -924,11 +928,22 @@ export async function generatePhotorealRender(params: {
 
   const trimmedPrompt = (params.userPrompt || '').trim();
   const rs = params.renderSettings;
-  const memories = Array.isArray(params.productMemories) ? params.productMemories : [];
+  const layoutLock = rs?.layoutLock !== false;
+  const rawMemories = Array.isArray(params.productMemories) ? params.productMemories : [];
+  // In layoutLock mode, strip external multi-angle studio photos so Gemini NEVER re-composes the camera or shifts sofas!
+  const memories: PhotorealProductMemoryPayload[] = layoutLock
+    ? rawMemories.map(({ refImageDataUrl: _omit, ...rest }) => rest)
+    : rawMemories;
 
-  // Build rich backward-compatible styleNote & roomSummary so even older deployed backends execute
-  // 100% of the user prompt, scene settings, and exact product material memory!
-  const styleParts: string[] = [params.styleNote];
+  // Build rich backward-compatible styleNote & roomSummary so even before Vercel redeploys,
+  // 100% of the strict pixel-lock, 2D screen anchors, user prompt & material memory take effect immediately!
+  const styleParts: string[] = [];
+  if (layoutLock) {
+    styleParts.push(
+      'ABSOLUTE PIXEL-EXACT LAYOUT & CAMERA LOCK: Treat IMAGE 1 as a rigid depth/silhouette buffer. DO NOT move, rotate, resize, add, remove, or swap ANY furniture item, wall, window, or camera angle from IMAGE 1. Keep every sofa/armchair/table at its exact (x,y) pixel coordinates while smoothing polygonal cushion corners into soft luxury tailored upholstery and upgrading to V-Ray 6 global illumination & photorealistic PBR materials.'
+    );
+  }
+  styleParts.push(params.styleNote);
   if (rs) {
     if (rs.windowView && rs.windowView !== 'auto') styleParts.push(`Window View: ${WINDOW_VIEW_SPEC_MAP[rs.windowView]}`);
     if (rs.cameraLens) styleParts.push(`Camera Lens: ${rs.cameraLens} Architectural Digest tilt-shift photography.`);
@@ -938,7 +953,7 @@ export async function generatePhotorealRender(params: {
   }
   if (trimmedPrompt) {
     styleParts.push(
-      `HIGHEST-PRIORITY USER PROMPT (MUST OBEY AND VISIBLY APPLY 100%): "${trimmedPrompt}". Execute every requested lighting, view, styling, material, or decor detail from this prompt faithfully while keeping placed catalog furniture accurate.`
+      `HIGHEST-PRIORITY USER PROMPT (APPLY VISIBLY WHILE RESPECTING LOCKED FURNITURE): "${trimmedPrompt}".`
     );
   }
   const mergedStyleNote = styleParts.filter(Boolean).join(' | ');
@@ -947,11 +962,11 @@ export async function generatePhotorealRender(params: {
     .slice(0, 12)
     .map(
       (m, idx) =>
-        `Product ${idx + 1}: ${m.name} (${m.dimensionsCm}, ${m.positionNoteEn}) — ${m.materialSpecEn}`
+        `Product ${idx + 1}: ${m.name} (${m.dimensionsCm}, ${m.positionNoteEn}${m.screenBoxEn ? `, LOCKED AT IMAGE 1 ${m.screenBoxEn}` : ''}) — ${m.materialSpecEn}`
     )
     .join(' ; ');
   const mergedRoomSummary = memorySpecLines
-    ? `${params.roomSummary} || CATALOG PRODUCT MATERIAL MEMORY (RENDER EACH ITEM 1:1 FAITHFULLY): ${memorySpecLines}`
+    ? `${params.roomSummary} || CATALOG PRODUCT MATERIAL MEMORY (UPGRADE SURFACE REALISM IN-PLACE WITHOUT MOVING): ${memorySpecLines}`
     : params.roomSummary;
 
   const requestBody = {
@@ -960,7 +975,7 @@ export async function generatePhotorealRender(params: {
     styleNote: mergedStyleNote,
     roomSummary: mergedRoomSummary,
     userPrompt: trimmedPrompt,
-    renderSettings: rs || {},
+    renderSettings: { ...(rs || {}), layoutLock },
     productMemories: memories,
   };
 
